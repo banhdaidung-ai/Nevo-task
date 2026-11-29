@@ -35,7 +35,7 @@
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&family=Inter:wght@300..700&display=swap" as="style">
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" as="style">
     <!-- Local CSS (critical, loads first) -->
-    <link rel="stylesheet" href="index.css?v=20261120">
+    <link rel="stylesheet" href="index.css?v=20261130">
     <!-- Tailwind CSS (render-blocking, required for layout) -->
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <!-- Non-critical JS: defer to load AFTER HTML parsing -->
@@ -3736,8 +3736,8 @@
 </dialog>
 
 <!-- ====== BULK SCHEDULE DIALOG (DAY / WEEK BATCH ENTRY) ====== -->
-<dialog id="bulkScheduleDialog" closedby="closerequest" aria-labelledby="bulkScheduleDialogTitle" class="nevo-dialog nevo-dialog-xl">
-    <div class="px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-900">
+<dialog id="bulkScheduleDialog" closedby="closerequest" aria-labelledby="bulkScheduleDialogTitle" class="nevo-dialog nevo-dialog-fullscreen">
+    <div class="shrink-0 px-5 md:px-6 py-3.5 border-b border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/80 dark:bg-slate-900">
         <div class="flex items-center gap-3">
             <div class="w-9 h-9 rounded-xl bg-gradient-primary text-white flex items-center justify-center shadow-sm">
                 <span class="material-symbols-outlined text-[20px]">playlist_add</span>
@@ -3758,9 +3758,9 @@
         </div>
     </div>
 
-    <div class="flex-1 overflow-y-auto p-5 md:p-6 space-y-4">
+    <div class="flex-1 min-h-0 flex flex-col gap-3 p-4 md:p-5 overflow-y-auto">
         <!-- Shared Config Bar -->
-        <div class="p-4 rounded-2xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700 space-y-3">
+        <div class="shrink-0 p-3.5 rounded-2xl bg-slate-50/80 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700 space-y-2.5">
             <div class="grid grid-cols-1 md:grid-cols-4 gap-3">
                 <div>
                     <label for="bulkAssignee" class="block text-[11px] font-bold text-slate-600 dark:text-slate-300 mb-1">Người thực hiện *</label>
@@ -3811,7 +3811,7 @@
         </div>
 
         <!-- 3 Smart Accelerators -->
-        <div class="flex flex-wrap items-center gap-2">
+        <div class="shrink-0 flex flex-wrap items-center gap-2">
             <button id="btnToggleBulkOrderPicker" type="button" class="px-3 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-primary text-xs font-extrabold hover:bg-rose-100 transition-colors flex items-center gap-1.5">
                 <span class="material-symbols-outlined text-[16px]">assignment_add</span>
                 Chọn từ Đơn hàng đang giao
@@ -3828,7 +3828,7 @@
         </div>
 
         <!-- Collapsible Order Picker Panel -->
-        <div id="bulkOrderPickerPanel" class="hidden p-4 rounded-2xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-800/50 space-y-3">
+        <div id="bulkOrderPickerPanel" class="hidden shrink-0 p-4 rounded-2xl bg-rose-50/50 dark:bg-rose-950/20 border border-rose-200/80 dark:border-rose-800/50 space-y-3">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                     <span class="text-xs font-black text-primary">Đơn hàng đang giao (chưa hoàn thành):</span>
@@ -3847,7 +3847,7 @@
         </div>
 
         <!-- Collapsible Quick Paste Panel -->
-        <div id="bulkPastePanel" class="hidden p-4 rounded-2xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/50 space-y-2.5">
+        <div id="bulkPastePanel" class="hidden shrink-0 p-4 rounded-2xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/50 space-y-2.5">
             <p class="text-[11px] font-bold text-amber-900 dark:text-amber-200">
                 Dán nhiều dòng công việc (mỗi dòng 1 việc). Hỗ trợ copy từ Excel/Google Sheet hoặc viết nhanh: <code class="px-1 py-0.5 rounded bg-white/80 dark:bg-slate-800">T2: 08:00-10:00 Chụp 5 mã | Chụp / hậu kỳ ảnh | 2 | 5</code>
             </p>
@@ -3859,7 +3859,7 @@
         </div>
 
         <!-- Spreadsheet Draft Table -->
-        <div tabindex="0" role="region" aria-labelledby="bulkScheduleDialogTitle" class="schedule-table-wrapper max-h-[42vh] border border-slate-200 dark:border-slate-700 rounded-2xl bg-white dark:bg-slate-900">
+        <div tabindex="0" role="region" aria-labelledby="bulkScheduleDialogTitle" class="schedule-table-wrapper bulk-table-wrapper border border-slate-200 dark:border-slate-700 rounded-2xl bg-white dark:bg-slate-900">
             <table id="bulkDraftTable" class="w-full text-left">
                 <thead id="bulkDraftHead"></thead>
                 <tbody id="bulkDraftBody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
@@ -3867,7 +3867,7 @@
         </div>
 
         <!-- Quick Row Adders -->
-        <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="shrink-0 flex flex-wrap items-center justify-between gap-2">
             <div class="flex flex-wrap items-center gap-2">
                 <button type="button" onclick="window.addBulkDraftRows(1)" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold hover:bg-slate-200 transition-colors flex items-center gap-1">
                     <span class="material-symbols-outlined text-[15px]">add</span> Thêm 1 dòng
@@ -3882,7 +3882,7 @@
     </div>
 
     <!-- Footer -->
-    <div class="px-6 py-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-900">
+    <div class="shrink-0 px-5 md:px-6 py-3.5 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70 dark:bg-slate-900">
         <div id="bulkFooterSummary" class="text-xs font-black text-slate-700 dark:text-slate-200">
             Sẽ tạo: 0 công việc · Tổng 0 giờ dự kiến
         </div>
@@ -3976,7 +3976,7 @@
 <script type="module" src="security-utils.js?v=20261120-2"></script>
 <script type="module" src="main.js?v=20261120-2"></script>
 <script type="module" src="orders-manager.js?v=20261120-2"></script>
-<script type="module" src="schedule-manager.js?v=20261120-2"></script>
+<script type="module" src="schedule-manager.js?v=20261130"></script>
 <script type="module" src="notifications-palette.js?v=20261120-2"></script>
 <script type="module" src="collaboration-kanban.js?v=20261120-2"></script>
 

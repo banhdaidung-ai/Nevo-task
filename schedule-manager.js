@@ -2427,7 +2427,11 @@ function updateBulkFooterSummary() {
         validRows.reduce((s, r) => s + parseHours(r.plannedHours), 0) * repeatMultiplier * memberMultiplier
     );
 
-    summaryEl.textContent = `Sẽ tạo: ${totalTasks} công việc · Tổng ${formatNum(totalHours)} giờ dự kiến`;
+    const totalQty = round2(
+        validRows.reduce((s, r) => s + parseQty(r.plannedQtyRaw), 0) * repeatMultiplier * memberMultiplier
+    );
+    const qtyPart = totalQty > 0 ? ` · Tổng SL: ${formatNum(totalQty)}` : "";
+    summaryEl.textContent = `Sẽ tạo: ${totalTasks} công việc · Tổng ${formatNum(totalHours)} giờ dự kiến${qtyPart}`;
 }
 
 function renderBulkRepeatAndWeekUI() {
@@ -2504,18 +2508,18 @@ function renderBulkDraftTable() {
     });
 
     headEl.innerHTML = `<tr class="bg-slate-50 dark:bg-slate-800 text-[10px] font-black text-slate-500 uppercase tracking-wider border-b border-slate-200 dark:border-slate-700">
-        <th scope="col" class="py-2.5 px-2 text-center w-8">#</th>
-        ${isWeek ? `<th scope="col" class="py-2.5 px-2 min-w-[138px]">Ngày / Thứ</th>` : ""}
-        <th scope="col" class="py-2.5 px-2 min-w-[148px]">Khung giờ</th>
-        <th scope="col" class="py-2.5 px-2 min-w-[230px]">Tên công việc *</th>
-        <th scope="col" class="py-2.5 px-2 min-w-[145px]">Hạng mục</th>
-        <th scope="col" class="py-2.5 px-2 min-w-[112px]">Ưu tiên</th>
-        <th scope="col" class="py-2.5 px-2 min-w-[88px] w-24">Giờ DK</th>
-        <th scope="col" class="py-2.5 px-2 w-24">SL KH</th>
-        <th scope="col" class="py-2.5 px-2 min-w-[110px]">Đơn vị</th>
-        <th scope="col" class="py-2.5 px-2 min-w-[105px]">Mã đơn</th>
-        <th scope="col" class="py-2.5 px-2 min-w-[160px]">Mô tả / Link</th>
-        <th scope="col" class="py-2.5 px-2 text-center w-16">Thao tác</th>
+        <th scope="col" class="py-2.5 px-2 text-center w-10 min-w-[40px] whitespace-nowrap">#</th>
+        ${isWeek ? `<th scope="col" class="py-2.5 px-2 min-w-[148px] w-[155px] whitespace-nowrap">Ngày / Thứ</th>` : ""}
+        <th scope="col" class="py-2.5 px-2 min-w-[148px] w-[155px] whitespace-nowrap">Khung giờ</th>
+        <th scope="col" class="py-2.5 px-2 min-w-[260px] whitespace-nowrap">Tên công việc *</th>
+        <th scope="col" class="py-2.5 px-2 min-w-[155px] w-[165px] whitespace-nowrap">Hạng mục</th>
+        <th scope="col" class="py-2.5 px-2 min-w-[136px] w-[140px] whitespace-nowrap">Ưu tiên</th>
+        <th scope="col" class="py-2.5 px-2 min-w-[92px] w-24 whitespace-nowrap">Giờ DK</th>
+        <th scope="col" class="py-2.5 px-2 min-w-[96px] w-24 whitespace-nowrap">SL KH</th>
+        <th scope="col" class="py-2.5 px-2 min-w-[125px] w-[135px] whitespace-nowrap">Đơn vị</th>
+        <th scope="col" class="py-2.5 px-2 min-w-[115px] w-[125px] whitespace-nowrap">Mã đơn</th>
+        <th scope="col" class="py-2.5 px-2 min-w-[180px] whitespace-nowrap">Mô tả / Link</th>
+        <th scope="col" class="py-2.5 px-2 text-center w-[76px] min-w-[76px] whitespace-nowrap">Thao tác</th>
     </tr>`;
 
     bodyEl.innerHTML = bulkState.rows.map((r, idx) => {
@@ -2525,42 +2529,42 @@ function renderBulkDraftTable() {
         return `<tr data-row-idx="${idx}" class="hover:bg-slate-50/60 dark:hover:bg-slate-800/40">
             <td class="py-1.5 px-2 text-center text-[11px] font-black text-slate-400">${idx + 1}</td>
             ${isWeek ? `<td class="py-1.5 px-1.5">
-                <select data-field="date" class="bulk-grid-input">
+                <select data-field="date" aria-label="Ngày dòng ${idx + 1}" class="bulk-grid-input">
                     ${weekDayOpts.map(o => `<option value="${o.ymd}" ${r.date === o.ymd ? "selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}
                 </select>
             </td>` : ""}
             <td class="py-1.5 px-1.5">
-                <input type="text" data-field="timeSlot" list="scheduleTimeSlotsDatalist" value="${escapeHtml(r.timeSlot)}" placeholder="Linh hoạt / 08:30–10:00" class="bulk-grid-input"/>
+                <input type="text" data-field="timeSlot" aria-label="Khung giờ dòng ${idx + 1}" list="scheduleTimeSlotsDatalist" value="${escapeHtml(r.timeSlot)}" placeholder="Linh hoạt / 8h30-10h" class="bulk-grid-input"/>
             </td>
             <td class="py-1.5 px-1.5">
-                <input type="text" data-field="title" value="${escapeHtml(r.title)}" placeholder="Nhập tên công việc..." class="bulk-grid-input"/>
+                <input type="text" data-field="title" aria-label="Tên công việc dòng ${idx + 1}" value="${escapeHtml(r.title)}" placeholder="Nhập tên công việc..." class="bulk-grid-input"/>
             </td>
             <td class="py-1.5 px-1.5">
-                <select data-field="category" class="bulk-grid-input">
+                <select data-field="category" aria-label="Hạng mục dòng ${idx + 1}" class="bulk-grid-input">
                     ${SCHEDULE_CATEGORIES.map(c => `<option value="${escapeHtml(c)}" ${r.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}
                 </select>
             </td>
             <td class="py-1.5 px-1.5">
-                <select data-field="priority" class="bulk-grid-input">
+                <select data-field="priority" aria-label="Ưu tiên dòng ${idx + 1}" class="bulk-grid-input">
                     ${SCHEDULE_PRIORITIES.map(p => `<option value="${escapeHtml(p)}" ${r.priority === p ? "selected" : ""}>${escapeHtml(p)}</option>`).join("")}
                 </select>
             </td>
             <td class="py-1.5 px-1.5">
-                <input type="number" step="any" min="0" data-field="plannedHours" value="${escapeHtml(r.plannedHours)}" placeholder="1.5" class="bulk-grid-input text-right"/>
+                <input type="number" step="any" min="0" data-field="plannedHours" aria-label="Giờ dự kiến dòng ${idx + 1}" value="${escapeHtml(r.plannedHours)}" placeholder="1.5" class="bulk-grid-input text-right"/>
             </td>
             <td class="py-1.5 px-1.5">
-                <input type="text" data-field="plannedQtyRaw" value="${escapeHtml(r.plannedQtyRaw)}" placeholder="10" class="bulk-grid-input text-right"/>
+                <input type="text" data-field="plannedQtyRaw" inputmode="decimal" autocomplete="off" spellcheck="false" aria-label="Số lượng kế hoạch dòng ${idx + 1}" value="${escapeHtml(r.plannedQtyRaw)}" placeholder="10" class="bulk-grid-input text-right"/>
             </td>
             <td class="py-1.5 px-1.5">
-                <select data-field="unit" class="bulk-grid-input">
+                <select data-field="unit" aria-label="Đơn vị dòng ${idx + 1}" class="bulk-grid-input">
                     ${SCHEDULE_UNITS.map(u => `<option value="${escapeHtml(u)}" ${r.unit === u ? "selected" : ""}>${escapeHtml(u)}</option>`).join("")}
                 </select>
             </td>
             <td class="py-1.5 px-1.5">
-                <input type="text" data-field="linkedOrderCode" list="scheduleOrdersDatalist" value="${escapeHtml(r.linkedOrderCode)}" placeholder="NV-..." class="bulk-grid-input"/>
+                <input type="text" data-field="linkedOrderCode" aria-label="Mã đơn dòng ${idx + 1}" list="scheduleOrdersDatalist" value="${escapeHtml(r.linkedOrderCode)}" placeholder="NV-..." class="bulk-grid-input"/>
             </td>
             <td class="py-1.5 px-1.5">
-                <input type="text" data-field="description" value="${escapeHtml(r.description)}" placeholder="Mô tả / link..." class="bulk-grid-input"/>
+                <input type="text" data-field="description" aria-label="Mô tả dòng ${idx + 1}" value="${escapeHtml(r.description)}" placeholder="Mô tả / link..." class="bulk-grid-input"/>
             </td>
             <td class="py-1.5 px-1.5 text-center whitespace-nowrap">
                 <button type="button" data-action="duplicate" title="Nhân bản dòng" class="p-1 rounded-lg text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-colors">
