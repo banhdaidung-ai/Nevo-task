@@ -35,7 +35,7 @@
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&family=Inter:wght@300..700&display=swap" as="style">
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" as="style">
     <!-- Local CSS (critical, loads first) -->
-    <link rel="stylesheet" href="index.css?v=20261130-2">
+    <link rel="stylesheet" href="index.css?v=20261130-3">
     <!-- Tailwind CSS (render-blocking, required for layout) -->
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <!-- Non-critical JS: defer to load AFTER HTML parsing -->
@@ -3632,7 +3632,7 @@
         </div>
 
         <!-- Section 2: Thực tế & Nghiệm thu -->
-        <div class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4">
+        <div id="taskActualSection" class="pt-4 border-t border-slate-100 dark:border-slate-800 space-y-4 rounded-2xl transition-all">
             <div class="flex items-center gap-2 text-xs font-black uppercase tracking-widest text-emerald-600 dark:text-emerald-400">
                 <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
                 2. Cập nhật thực tế & Nghiệm thu
@@ -3951,6 +3951,114 @@
     </div>
 </dialog>
 
+<!-- ====== COMPLETE TASK DIALOG (ACTUALS & APPROVAL) ====== -->
+<dialog id="completeTaskDialog" closedby="closerequest" aria-labelledby="completeTaskDialogTitle" class="nevo-dialog">
+    <div class="shrink-0 px-6 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-3 bg-emerald-50/60 dark:bg-slate-900">
+        <div class="flex items-center gap-3 min-w-0">
+            <div class="w-9 h-9 rounded-xl bg-emerald-100 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                <span class="material-symbols-outlined text-[20px]" aria-hidden="true">task_alt</span>
+            </div>
+            <div class="min-w-0">
+                <h2 id="completeTaskDialogTitle" class="text-base font-black text-slate-800 dark:text-slate-100 font-headline">Hoàn thành công việc — Thực tế &amp; Nghiệm thu</h2>
+                <p id="completeTaskDialogSubtitle" class="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Cập nhật kết quả thực tế trước khi xác nhận hoàn thành</p>
+            </div>
+        </div>
+        <button type="button" onclick="window.closeCompleteTaskModal()" aria-label="Đóng hộp thoại hoàn thành" class="w-9 h-9 rounded-full hover:bg-slate-200/60 dark:hover:bg-slate-800 flex items-center justify-center text-slate-500 transition-colors shrink-0">
+            <span class="material-symbols-outlined text-[20px]" aria-hidden="true">close</span>
+        </button>
+    </div>
+
+    <form id="completeTaskForm" class="flex-1 overflow-y-auto p-6 space-y-5">
+        <input type="hidden" id="completeTaskId" value=""/>
+
+        <div id="completeTaskSummaryBox" class="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700 space-y-2">
+            <p id="completeSummaryTitle" class="text-sm font-black text-slate-800 dark:text-slate-100 leading-snug"></p>
+            <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-bold">
+                <span id="completeSummaryCategory" class="px-2 py-0.5 rounded-md border"></span>
+                <span id="completeSummaryAssignee" class="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"></span>
+                <span id="completeSummarySchedule" class="px-2 py-0.5 rounded-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300"></span>
+                <span id="completeSummaryOrder" class="hidden px-2 py-0.5 rounded-md bg-rose-100/90 text-rose-700 dark:bg-rose-900/60 dark:text-rose-200"></span>
+            </div>
+            <p id="completeSummaryPlanned" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400"></p>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div>
+                <label for="completeCompletedDate" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Ngày hoàn thành thực tế *</label>
+                <input id="completeCompletedDate" type="date" required aria-describedby="completeDeadlineHint" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold"/>
+                <p id="completeDeadlineHint" class="text-[10px] font-bold mt-1"></p>
+            </div>
+            <div>
+                <label for="completeActualHours" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Giờ thực tế (giờ)</label>
+                <input id="completeActualHours" type="number" step="any" min="0" placeholder="0" aria-describedby="completeHoursDiffHint" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold"/>
+                <p id="completeHoursDiffHint" class="text-[10px] font-bold text-slate-400 mt-1">Chênh lệch: 0 giờ</p>
+            </div>
+            <div>
+                <label for="completeActualQty" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Số lượng thực tế <span id="completeUnitBadge" class="text-primary font-black"></span></label>
+                <input id="completeActualQty" type="text" autocomplete="off" spellcheck="false" placeholder="VD: 10 hoặc 30/80" aria-describedby="completePlannedQtyHint" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold"/>
+                <p id="completePlannedQtyHint" class="text-[10px] font-medium text-slate-400 mt-1"></p>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+                <label for="completeProgress" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">% Hoàn thành</label>
+                <div class="flex items-center gap-2">
+                    <input id="completeProgressRange" type="range" min="0" max="100" step="5" value="100" aria-label="Thanh trượt phần trăm hoàn thành" class="flex-1 accent-primary"/>
+                    <input id="completeProgress" type="number" min="0" max="100" value="100" class="w-16 px-2 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-black text-center"/>
+                </div>
+            </div>
+            <div>
+                <label for="completeApprovalStatus" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Kết quả duyệt (Nghiệm thu)</label>
+                <select id="completeApprovalStatus" aria-describedby="completeApprovalHint" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold">
+                    <option value="Chưa duyệt">Chưa duyệt</option>
+                    <option value="Đạt">Đạt</option>
+                    <option value="Cần sửa lại">Cần sửa lại</option>
+                </select>
+                <p id="completeApprovalHint" class="hidden text-[10px] text-amber-600 dark:text-amber-400 mt-1">Chỉ Quản lý/Admin duyệt nghiệm thu.</p>
+            </div>
+        </div>
+
+        <div>
+            <label for="completeResultLink" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Link kết quả / minh chứng (Google Drive, Sheet, Figma...)</label>
+            <div class="flex items-center gap-2">
+                <input id="completeResultLink" type="url" placeholder="https://drive.google.com/..." class="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs text-blue-600 dark:text-blue-400"/>
+                <a id="completeResultLinkPreview" href="#" target="_blank" rel="noopener noreferrer" class="hidden px-3 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-600 dark:text-blue-400 text-xs font-bold hover:bg-blue-100 inline-flex items-center gap-1 shrink-0">
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">open_in_new</span> Mở link
+                </a>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+                <label for="completeBlocker" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Vướng mắc cần hỗ trợ</label>
+                <input id="completeBlocker" type="text" placeholder="VD: Chờ duyệt mẫu, thiếu ảnh gốc..." class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"/>
+            </div>
+            <div>
+                <label for="completeNextStep" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Việc tiếp theo / ghi chú bàn giao</label>
+                <input id="completeNextStep" type="text" placeholder="VD: Đã gửi file final lên Drive..." class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs"/>
+            </div>
+        </div>
+
+        <div class="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-2">
+                <button id="btnReopenFromComplete" type="button" class="hidden px-3.5 py-2 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-amber-700 dark:text-amber-300 text-xs font-bold hover:bg-amber-100 transition-colors inline-flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">undo</span> Mở lại (Đang làm)
+                </button>
+                <button id="btnSwitchToFullEdit" type="button" class="px-3.5 py-2 rounded-xl text-slate-500 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 text-xs font-bold transition-colors inline-flex items-center gap-1">
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">edit_note</span> Sửa toàn bộ
+                </button>
+            </div>
+            <div class="flex items-center gap-2.5 ml-auto">
+                <button type="button" onclick="window.closeCompleteTaskModal()" class="px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold hover:bg-slate-200 transition-colors">Hủy</button>
+                <button id="btnConfirmCompleteTask" type="submit" class="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-lg shadow-emerald-600/25 transition-all inline-flex items-center gap-1.5 active:scale-95">
+                    <span class="material-symbols-outlined text-[17px]" aria-hidden="true">task_alt</span> <span id="btnConfirmCompleteTaskLabel">Xác nhận Hoàn thành</span>
+                </button>
+            </div>
+        </div>
+    </form>
+</dialog>
+
 <!-- ====== CORE SCRIPTS ====== -->
 <script>
     // Early bridge to guarantee buttons respond immediately even before ES module finishes loading
@@ -3982,7 +4090,7 @@
 <script type="module" src="security-utils.js?v=20261120-2"></script>
 <script type="module" src="main.js?v=20261120-2"></script>
 <script type="module" src="orders-manager.js?v=20261120-2"></script>
-<script type="module" src="schedule-manager.js?v=20261130-2"></script>
+<script type="module" src="schedule-manager.js?v=20261130-3"></script>
 <script type="module" src="notifications-palette.js?v=20261120-2"></script>
 <script type="module" src="collaboration-kanban.js?v=20261130-2"></script>
 

@@ -1658,6 +1658,13 @@ function initNativeDialogs() {
         }
     });
 
+    const completeDialog = document.getElementById("completeTaskDialog");
+    if (completeDialog) {
+        completeDialog.addEventListener("close", () => {
+            completeDialog.returnValue = "";
+        });
+    }
+
     const bulkDialog = document.getElementById("bulkScheduleDialog");
     if (bulkDialog) {
         bulkDialog.addEventListener("close", () => {
@@ -1816,6 +1823,8 @@ export function openScheduleTaskModal(taskId = null, prefill = {}) {
         const isDoneTask = task?.status === "Hoàn thành";
         quickCompleteBtn.classList.toggle("hidden", isCreate || !editable);
         quickCompleteBtn.dataset.mode = isDoneTask ? "reopen" : "complete";
+        quickCompleteBtn.dataset.reviewed = "0";
+        document.getElementById("taskActualSection")?.classList.remove("actual-section-highlight");
         quickCompleteBtn.classList.toggle("bg-emerald-600", !isDoneTask);
         quickCompleteBtn.classList.toggle("hover:bg-emerald-700", !isDoneTask);
         quickCompleteBtn.classList.toggle("bg-slate-600", isDoneTask);
@@ -2022,7 +2031,55 @@ export async function quickCycleTaskStatus(taskId, event) {
     }
 }
 
-export async function toggleTaskComplete(taskId, event) {
+function refreshOpenScorecard() {
+    const scorecard = document.getElementById("memberScorecardDialog");
+    if (scorecard?.open && state.activeScorecardMember) {
+        setTimeout(() => openMemberScorecard(state.activeScorecardMember), 250);
+    }
+}
+
+function updateCompleteHoursDiffHint(plannedHours) {
+    const hintEl = document.getElementById("completeHoursDiffHint");
+    if (!hintEl) return;
+    const actual = parseHours(document.getElementById("completeActualHours")?.value);
+    const diff = round2(actual - (Number(plannedHours) || 0));
+    const sign = diff > 0 ? "+" : "";
+    hintEl.textContent = `Chênh lệch: ${sign}${formatNum(diff)} giờ`;
+    hintEl.classList.toggle("text-amber-600", diff > 0);
+    hintEl.classList.toggle("dark:text-amber-400", diff > 0);
+    hintEl.classList.toggle("text-emerald-600", diff <= 0 && actual > 0);
+    hintEl.classList.toggle("dark:text-emerald-400", diff <= 0 && actual > 0);
+    hintEl.classList.toggle("text-slate-400", diff <= 0 && actual <= 0);
+}
+
+function updateCompleteDeadlineHint(deadlineYMD) {
+    const hintEl = document.getElementById("completeDeadlineHint");
+    if (!hintEl) return;
+    const done = document.getElementById("completeCompletedDate")?.value;
+    hintEl.classList.remove("text-emerald-600", "dark:text-emerald-400", "text-rose-600", "dark:text-rose-400");
+    if (!deadlineYMD || !done) {
+        hintEl.textContent = "";
+        return;
+    }
+    const onTime = done <= deadlineYMD;
+    hintEl.textContent = onTime
+        ? `✓ Đúng hạn (Hạn: ${formatDisplayDate(deadlineYMD)})`
+        : `⚠ Trễ hạn (Hạn: ${formatDisplayDate(deadlineYMD)})`;
+    if (onTime) hintEl.classList.add("text-emerald-600", "dark:text-emerald-400");
+    else hintEl.classList.add("text-rose-600", "dark:text-rose-400");
+}
+
+function updateCompleteLinkPreview() {
+    const linkEl = document.getElementById("completeResultLink");
+    const previewEl = document.getElementById("completeResultLinkPreview");
+    if (!linkEl || !previewEl) return;
+    const safe = safeUrl(linkEl.value);
+    previewEl.classList.toggle("hidden", !safe);
+    if (safe) previewEl.href = safe;
+}
+
+/** Open the Actuals & Approval dialog (entry point for every "Hoàn thành" button). */
+export function openCompleteTaskModal(taskId, event) {
     if (event) {
         event.stopPropagation();
         event.preventDefault?.();
@@ -2032,35 +2089,169 @@ export async function toggleTaskComplete(taskId, event) {
         showToast("Chỉ xem", "Bạn chỉ có thể đổi trạng thái công việc của mình.", "lock", "warning");
         return;
     }
+    initNativeDialogs();
+    const dialog = document.getElementById("completeTaskDialog");
+    if (!dialog) return;
+
+    const canManage = canManageAll();
+    const isAlreadyDone = task.status === "Hoàn thành";
+    const el = id => document.getElementById(id);
+
+    el("completeTaskId").value = task.id;
+    dialog.dataset.plannedHours = String(task.plannedHours || 0);
+    dialog.dataset.deadline = task.deadline || "";
+
+    // Summary
+    el("completeSummaryTitle").textContent = task.title || "";
+    const catEl = el("completeSummaryCategory");
+    const catStyle = CATEGORY_COLORS[task.category] || CATEGORY_COLORS["Khác"];
+    catEl.className = `px-2 py-0.5 rounded-md border ${catStyle.badge}`;
+    catEl.textContent = task.category || "Khác";
+    el("completeSummaryAssignee").textContent = task.assignee || "";
+    el("completeSummarySchedule").textContent = `${formatDisplayDate(task.date)} · ${task.timeSlot || "Linh hoạt"}`;
+    const orderEl = el("completeSummaryOrder");
+    const orderCode = String(task.linkedOrderCode || "").replace(/^#/, "").trim();
+    orderEl.textContent = orderCode ? `#${orderCode}` : "";
+    orderEl.classList.toggle("hidden", !orderCode);
+    const plannedParts = [];
+    if (task.plannedHours) plannedParts.push(`${formatNum(task.plannedHours)}h dự kiến`);
+    if (task.plannedQtyRaw) plannedParts.push(`${task.plannedQtyRaw} ${task.unit || ""}`.trim() + " kế hoạch");
+    if (task.deadline) plannedParts.push(`Deadline ${formatDisplayDate(task.deadline)}`);
+    el("completeSummaryPlanned").textContent = plannedParts.length ? `Kế hoạch: ${plannedParts.join(" · ")}` : "";
+
+    el("completeTaskDialogTitle").textContent = isAlreadyDone
+        ? "Cập nhật thực tế & Nghiệm thu"
+        : "Hoàn thành công việc — Thực tế & Nghiệm thu";
+    el("completeTaskDialogSubtitle").textContent = isAlreadyDone
+        ? "Công việc đã hoàn thành — chỉnh sửa số liệu thực tế hoặc duyệt nghiệm thu"
+        : "Cập nhật kết quả thực tế trước khi xác nhận hoàn thành";
+    el("btnConfirmCompleteTaskLabel").textContent = isAlreadyDone ? "Lưu thực tế & Nghiệm thu" : "Xác nhận Hoàn thành";
+    el("btnReopenFromComplete").classList.toggle("hidden", !isAlreadyDone);
+
+    // Prefill actuals
+    el("completeCompletedDate").value = task.completedDate || toYMD(new Date());
+    el("completeActualHours").value = task.actualHours > 0 ? task.actualHours : (task.plannedHours > 0 ? task.plannedHours : "");
+    el("completeActualQty").value = String(task.actualQtyRaw || "").trim() || String(task.plannedQtyRaw || "").trim();
+    el("completeUnitBadge").textContent = task.unit ? `(${task.unit})` : "";
+    el("completePlannedQtyHint").textContent = task.plannedQtyRaw ? `Kế hoạch: ${task.plannedQtyRaw} ${task.unit || ""}`.trim() : "";
+    const pct = isAlreadyDone ? (task.progress ?? 100) : 100;
+    el("completeProgress").value = pct;
+    el("completeProgressRange").value = pct;
+    const approvalEl = el("completeApprovalStatus");
+    approvalEl.value = task.approvalStatus || "Chưa duyệt";
+    approvalEl.disabled = !canManage;
+    el("completeApprovalHint").classList.toggle("hidden", canManage);
+    el("completeResultLink").value = task.resultLink || "";
+    el("completeBlocker").value = task.blocker || "";
+    el("completeNextStep").value = task.nextStep || "";
+
+    updateCompleteHoursDiffHint(task.plannedHours || 0);
+    updateCompleteDeadlineHint(task.deadline || "");
+    updateCompleteLinkPreview();
+
+    if (!dialog.open) dialog.showModal();
+    const focusId = isAlreadyDone && canManage ? "completeApprovalStatus" : (isAlreadyDone ? "completeResultLink" : "completeActualHours");
+    el(focusId)?.focus();
+}
+
+export function closeCompleteTaskModal() {
+    document.getElementById("completeTaskDialog")?.close();
+}
+
+export async function submitCompleteTaskModal(event) {
+    if (event) event.preventDefault();
+    const taskId = document.getElementById("completeTaskId")?.value;
+    const task = state.tasks.find(t => t.id === taskId);
+    if (!task || !canEditTask(task)) {
+        showToast("Từ chối", "Bạn không có quyền cập nhật công việc này.", "block", "error");
+        return;
+    }
     if (inFlightTaskToggle.has(taskId)) return;
     inFlightTaskToggle.add(taskId);
 
     const me = getCurrentUser();
-    const reopening = task.status === "Hoàn thành";
-    const updates = reopening
-        ? { status: "Đang làm", progress: 50, completedDate: "", updatedBy: me.name || task.assignee, updatedAt: serverTimestamp() }
-        : { status: "Hoàn thành", progress: 100, completedDate: task.completedDate || toYMD(new Date()), updatedBy: me.name || task.assignee, updatedAt: serverTimestamp() };
+    const wasDone = task.status === "Hoàn thành";
+    const actualHours = parseHours(document.getElementById("completeActualHours").value);
+    const actualQtyRaw = document.getElementById("completeActualQty").value.trim();
+    const progress = Math.max(0, Math.min(100, Number(document.getElementById("completeProgress").value || 100)));
 
+    const updates = {
+        status: "Hoàn thành",
+        progress: progress || 100,
+        completedDate: document.getElementById("completeCompletedDate").value || toYMD(new Date()),
+        actualHours,
+        hoursDiff: round2(actualHours - (task.plannedHours || 0)),
+        actualQtyRaw,
+        actualQty: parseQty(actualQtyRaw),
+        resultLink: document.getElementById("completeResultLink").value.trim(),
+        blocker: document.getElementById("completeBlocker").value.trim(),
+        nextStep: document.getElementById("completeNextStep").value.trim(),
+        updatedBy: me.name || task.assignee,
+        updatedAt: serverTimestamp()
+    };
+    if (canManageAll()) {
+        updates.approvalStatus = document.getElementById("completeApprovalStatus").value;
+    }
+
+    const confirmBtn = document.getElementById("btnConfirmCompleteTask");
+    if (confirmBtn) confirmBtn.disabled = true;
     try {
         await updateDoc(doc(db, "schedule_tasks", taskId), updates);
-        if (reopening) {
-            showToast("Đã mở lại việc", `"${task.title}" → Đang làm`, "undo", "info");
-        } else {
-            showToast("Đã hoàn thành!", `"${task.title}"`, "task_alt", "success");
-        }
+        showToast(
+            wasDone ? "Đã cập nhật nghiệm thu!" : "Đã hoàn thành & lưu thực tế!",
+            `"${task.title}"`,
+            "task_alt",
+            "success"
+        );
         if (window.logActivity) {
-            window.logActivity("update", reopening ? "Mở lại công việc" : "Hoàn thành công việc", `${me.name} ${reopening ? "mở lại" : "hoàn thành"} "${task.title}"`);
+            window.logActivity("update", wasDone ? "Cập nhật thực tế & nghiệm thu" : "Hoàn thành công việc", `${me.name} ${wasDone ? "cập nhật" : "hoàn thành"} "${task.title}" (${formatNum(actualHours)}h, SL ${actualQtyRaw || "0"})`);
         }
-        const scorecard = document.getElementById("memberScorecardDialog");
-        if (scorecard?.open && state.activeScorecardMember) {
-            setTimeout(() => openMemberScorecard(state.activeScorecardMember), 250);
+        closeCompleteTaskModal();
+        refreshOpenScorecard();
+    } catch (err) {
+        console.error(err);
+        showToast("Lỗi cập nhật", err.message, "error", "error");
+    } finally {
+        inFlightTaskToggle.delete(taskId);
+        if (confirmBtn) confirmBtn.disabled = false;
+    }
+}
+
+export async function reopenTaskFromCompleteModal() {
+    const taskId = document.getElementById("completeTaskId")?.value;
+    const task = state.tasks.find(t => t.id === taskId);
+    if (!task || !canEditTask(task)) {
+        showToast("Từ chối", "Bạn không có quyền cập nhật công việc này.", "block", "error");
+        return;
+    }
+    if (inFlightTaskToggle.has(taskId)) return;
+    inFlightTaskToggle.add(taskId);
+    const me = getCurrentUser();
+    try {
+        await updateDoc(doc(db, "schedule_tasks", taskId), {
+            status: "Đang làm",
+            progress: 50,
+            completedDate: "",
+            updatedBy: me.name || task.assignee,
+            updatedAt: serverTimestamp()
+        });
+        showToast("Đã mở lại việc", `"${task.title}" → Đang làm`, "undo", "info");
+        if (window.logActivity) {
+            window.logActivity("update", "Mở lại công việc", `${me.name} mở lại "${task.title}"`);
         }
+        closeCompleteTaskModal();
+        refreshOpenScorecard();
     } catch (err) {
         console.error(err);
         showToast("Lỗi cập nhật", err.message, "error", "error");
     } finally {
         inFlightTaskToggle.delete(taskId);
     }
+}
+
+/** Every completion button routes here: open the Actuals & Approval dialog first. */
+export function toggleTaskComplete(taskId, event) {
+    openCompleteTaskModal(taskId, event);
 }
 
 export async function inlineUpdateTaskField(taskId, field, rawValue) {
@@ -3326,9 +3517,10 @@ function bindScheduleUIEvents() {
     document.getElementById("btnConfirmDeferTask")?.addEventListener("click", confirmDeferTask);
     document.getElementById("btnDeleteScheduleTask")?.addEventListener("click", deleteScheduleTask);
     document.getElementById("btnQuickCompleteTask")?.addEventListener("click", (e) => {
+        const btn = e.currentTarget;
         const form = document.getElementById("scheduleTaskForm");
         if (form && !form.reportValidity()) return;
-        const reopen = e.currentTarget.dataset.mode === "reopen";
+        const reopen = btn.dataset.mode === "reopen";
         const statusEl = document.getElementById("taskStatus");
         const progEl = document.getElementById("taskProgress");
         const rangeEl = document.getElementById("taskProgressRange");
@@ -3338,13 +3530,70 @@ function bindScheduleUIEvents() {
             if (progEl) progEl.value = 50;
             if (rangeEl) rangeEl.value = 50;
             if (compEl) compEl.value = "";
-        } else {
-            if (statusEl) statusEl.value = "Hoàn thành";
-            if (progEl) progEl.value = 100;
-            if (rangeEl) rangeEl.value = 100;
-            if (compEl && !compEl.value) compEl.value = toYMD(new Date());
+            saveScheduleTask(null, false);
+            return;
+        }
+
+        const hoursEl = document.getElementById("taskActualHours");
+        const qtyEl = document.getElementById("taskActualQty");
+        const linkEl = document.getElementById("taskResultLink");
+        const hadActuals = Boolean(
+            String(hoursEl?.value || "").trim() && Number(hoursEl.value) > 0
+            || String(qtyEl?.value || "").trim()
+            || String(linkEl?.value || "").trim()
+        );
+
+        if (statusEl) statusEl.value = "Hoàn thành";
+        if (progEl) progEl.value = 100;
+        if (rangeEl) rangeEl.value = 100;
+        if (compEl && !compEl.value) compEl.value = toYMD(new Date());
+
+        if (!hadActuals && btn.dataset.reviewed !== "1") {
+            const plannedHoursVal = document.getElementById("taskPlannedHours")?.value;
+            const plannedQtyVal = document.getElementById("taskPlannedQty")?.value;
+            if (hoursEl && !String(hoursEl.value).trim() && plannedHoursVal) hoursEl.value = plannedHoursVal;
+            if (qtyEl && !String(qtyEl.value).trim() && plannedQtyVal) qtyEl.value = plannedQtyVal;
+            updateHoursDiffHint();
+            btn.dataset.reviewed = "1";
+            const section = document.getElementById("taskActualSection");
+            section?.classList.add("actual-section-highlight");
+            section?.scrollIntoView({ behavior: "smooth", block: "center" });
+            hoursEl?.focus();
+            const lbl = document.getElementById("btnQuickCompleteTaskLabel");
+            if (lbl) lbl.textContent = "Xác nhận Hoàn thành & Lưu";
+            showToast("Kiểm tra Thực tế & Nghiệm thu", "Vui lòng xác nhận giờ, sản lượng thực tế và link minh chứng rồi bấm xác nhận.", "fact_check", "info");
+            return;
         }
         saveScheduleTask(null, false);
+    });
+
+    // Actuals & Approval dialog controls
+    document.getElementById("completeTaskForm")?.addEventListener("submit", submitCompleteTaskModal);
+    document.getElementById("completeActualHours")?.addEventListener("input", () => {
+        const dlg = document.getElementById("completeTaskDialog");
+        updateCompleteHoursDiffHint(Number(dlg?.dataset.plannedHours || 0));
+    });
+    const completeDateHandler = () => {
+        const dlg = document.getElementById("completeTaskDialog");
+        updateCompleteDeadlineHint(dlg?.dataset.deadline || "");
+    };
+    document.getElementById("completeCompletedDate")?.addEventListener("input", completeDateHandler);
+    document.getElementById("completeCompletedDate")?.addEventListener("change", completeDateHandler);
+    document.getElementById("completeProgressRange")?.addEventListener("input", (e) => {
+        const pInput = document.getElementById("completeProgress");
+        if (pInput) pInput.value = e.target.value;
+    });
+    document.getElementById("completeProgress")?.addEventListener("input", (e) => {
+        const pRange = document.getElementById("completeProgressRange");
+        if (pRange) pRange.value = e.target.value;
+    });
+    document.getElementById("completeResultLink")?.addEventListener("input", updateCompleteLinkPreview);
+    document.getElementById("completeResultLink")?.addEventListener("change", updateCompleteLinkPreview);
+    document.getElementById("btnReopenFromComplete")?.addEventListener("click", reopenTaskFromCompleteModal);
+    document.getElementById("btnSwitchToFullEdit")?.addEventListener("click", () => {
+        const taskId = document.getElementById("completeTaskId")?.value;
+        closeCompleteTaskModal();
+        if (taskId) openScheduleTaskModal(taskId);
     });
 
     document.getElementById("scheduleExcelInput")?.addEventListener("change", (e) => {
@@ -3524,6 +3773,8 @@ window.openMemberScorecard = openMemberScorecard;
 window.closeMemberScorecard = closeMemberScorecard;
 window.quickCycleTaskStatus = quickCycleTaskStatus;
 window.toggleTaskComplete = toggleTaskComplete;
+window.openCompleteTaskModal = openCompleteTaskModal;
+window.closeCompleteTaskModal = closeCompleteTaskModal;
 window.inlineUpdateTaskField = inlineUpdateTaskField;
 window.jumpToOrderByCode = jumpToOrderByCode;
 window.openScheduleFromOrder = openScheduleFromOrder;

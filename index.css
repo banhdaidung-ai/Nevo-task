@@ -861,3 +861,14 @@ html.dark .task-complete-check[aria-pressed="true"] { color: #34d399; }
   .task-complete-btn { min-block-size: 34px; padding: 0.35rem 0.7rem; }
   .task-complete-check { min-block-size: 30px; min-inline-size: 30px; }
 }
+
+.actual-section-highlight {
+  padding: 1rem;
+  border: 1.5px solid rgba(5, 150, 105, 0.55) !important;
+  background: rgba(16, 185, 129, 0.06);
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
+}
+html.dark .actual-section-highlight {
+  border-color: rgba(52, 211, 153, 0.55) !important;
+  background: rgba(16, 185, 129, 0.1);
+}
