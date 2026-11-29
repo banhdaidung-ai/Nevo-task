@@ -14,9 +14,11 @@ import { escapeJsStr, stripHtmlToText, isCompletedOnTimeLocal } from "./security
 
 export const SCHEDULE_CATEGORIES = [
     "Hình ảnh AI",
-    "Quay / dựng video",
+    "Quay video",
+    "Dựng video",
     "Thiết kế",
-    "Chụp / hậu kỳ ảnh",
+    "Chụp ảnh",
+    "Hậu kỳ ảnh",
     "Styling mixmatch",
     "Nội dung / kịch bản",
     "Họp / điều phối",
@@ -71,8 +73,12 @@ const NAME_ALIAS_MAP = {
 
 const CATEGORY_COLORS = {
     "Hình ảnh AI": { bar: "bg-indigo-500", badge: "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800" },
+    "Quay video": { bar: "bg-rose-500", badge: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800" },
+    "Dựng video": { bar: "bg-orange-500", badge: "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/50 dark:text-orange-300 dark:border-orange-800" },
     "Quay / dựng video": { bar: "bg-rose-500", badge: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800" },
     "Thiết kế": { bar: "bg-amber-500", badge: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800" },
+    "Chụp ảnh": { bar: "bg-sky-500", badge: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800" },
+    "Hậu kỳ ảnh": { bar: "bg-teal-500", badge: "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800" },
     "Chụp / hậu kỳ ảnh": { bar: "bg-sky-500", badge: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800" },
     "Styling mixmatch": { bar: "bg-pink-500", badge: "bg-pink-50 text-pink-700 border-pink-200 dark:bg-pink-950/50 dark:text-pink-300 dark:border-pink-800" },
     "Nội dung / kịch bản": { bar: "bg-emerald-500", badge: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800" },
@@ -87,8 +93,11 @@ const state = {
     myTasksOnly: false,
     charts: { workload: null, daily: null },
     unsubTasks: null,
-    dialogsInitialized: false
+    dialogsInitialized: false,
+    activeScorecardMember: ""
 };
+
+const inFlightTaskToggle = new Set();
 
 window.allScheduleTasks = [];
 window.currentScheduleView = "week";
@@ -547,9 +556,18 @@ export function refreshScheduleFilters() {
     }
 
     // 3. Categories
-    if (catEl && catEl.options.length <= 1) {
-        catEl.innerHTML = `<option value="all">Tất cả hạng mục</option>` +
-            SCHEDULE_CATEGORIES.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+    if (catEl) {
+        const prevCat = catEl.value || "all";
+        const legacyCats = Array.from(new Set(state.tasks.map(t => t.category).filter(Boolean)))
+            .filter(c => !SCHEDULE_CATEGORIES.includes(c));
+        const allCats = [...SCHEDULE_CATEGORIES, ...legacyCats];
+        const signature = allCats.join("|");
+        if (catEl.dataset.catSignature !== signature) {
+            catEl.innerHTML = `<option value="all">Tất cả hạng mục</option>` +
+                allCats.map(c => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+            catEl.dataset.catSignature = signature;
+            catEl.value = prevCat === "all" || allCats.includes(prevCat) ? prevCat : "all";
+        }
     }
 
     // 4. Orders Datalist
@@ -619,12 +637,49 @@ function getFilteredOrdersForDate(dateYMD) {
     });
 }
 
-function mapOrderCategoryToSchedule(orderCat) {
-    const c = String(orderCat || "").trim().toLowerCase();
-    if (c.includes("video") || c.includes("live")) return "Quay / dựng video";
-    if (c.includes("ảnh") || c.includes("photo")) return "Chụp / hậu kỳ ảnh";
+/**
+ * Resolve any raw category text (new names, legacy merged names, order categories, free text)
+ * into one of the SCHEDULE_CATEGORIES. `titleHint` helps split legacy merged/generic categories.
+ */
+function resolveScheduleCategory(rawCat, titleHint = "", fallback = "Khác") {
+    const raw = String(rawCat || "").trim();
+    if (!raw) return fallback;
+    const exact = SCHEDULE_CATEGORIES.find(c => c.toLowerCase() === raw.toLowerCase());
+    if (exact) return exact;
+
+    const c = raw.toLowerCase();
+    const hint = `${titleHint || ""}`.toLowerCase();
+    const isEdit = txt => /dựng|edit|cắt ghép/.test(txt);
+    const isShoot = txt => /quay/.test(txt);
+    const isRetouch = txt => /hậu kỳ|hau ky|retouch|chỉnh ảnh/.test(txt);
+    const isPhotoShoot = txt => /chụp/.test(txt);
+
+    if (isRetouch(c)) return "Hậu kỳ ảnh";
+    if (isEdit(c)) return "Dựng video";
+    if (isPhotoShoot(c) && !c.includes("/")) return "Chụp ảnh";
+    if (isShoot(c) && !c.includes("/")) return "Quay video";
+    if (c.includes("quay") && c.includes("dựng")) {
+        return isEdit(hint) && !isShoot(hint) ? "Dựng video" : "Quay video";
+    }
+    if (c.includes("chụp") && c.includes("hậu kỳ")) {
+        return isRetouch(hint) && !isPhotoShoot(hint) ? "Hậu kỳ ảnh" : "Chụp ảnh";
+    }
+    if (c.includes("video") || c.includes("live")) {
+        return isEdit(hint) && !isShoot(hint) ? "Dựng video" : "Quay video";
+    }
+    if (c.includes("ảnh") || c.includes("photo")) {
+        return isRetouch(hint) && !isPhotoShoot(hint) ? "Hậu kỳ ảnh" : "Chụp ảnh";
+    }
     if (c.includes("thiết kế") || c.includes("design")) return "Thiết kế";
-    return "Khác";
+    if (c.includes("styl") || c.includes("mixmatch")) return "Styling mixmatch";
+    if (c.includes("nội dung") || c.includes("kịch bản") || c.includes("content")) return "Nội dung / kịch bản";
+    if (c.includes("họp") || c.includes("điều phối")) return "Họp / điều phối";
+    if (c === "ai" || c.includes("hình ảnh ai") || /\bai\b/.test(c)) return "Hình ảnh AI";
+    return fallback;
+}
+
+function mapOrderCategoryToSchedule(orderCat, titleHint = "") {
+    return resolveScheduleCategory(orderCat, titleHint, "Khác");
 }
 
 function getAssignedActiveOrders(memberName, includeAllTeam = false) {
@@ -667,7 +722,7 @@ export function openScheduleFromOrder(orderId, dateYMD, memberName, event) {
         date: dateYMD || normFn(order.deployDate) || normFn(order.deadline) || toYMD(new Date()),
         assignee: memberName || canonicalName(getCurrentUser().name),
         title: order.title || `Đơn #${order.code || ""}`,
-        category: mapOrderCategoryToSchedule(order.category),
+        category: mapOrderCategoryToSchedule(order.category, order.title),
         deadline: normFn(order.deadline),
         linkedOrderCode: order.code || "",
         description: stripHtmlToText(order.content || "")
@@ -900,24 +955,34 @@ export function renderWeeklySchedule() {
                 const linkHref = safeUrl(t.resultLink);
                 const catStyle = CATEGORY_COLORS[t.category] || CATEGORY_COLORS["Khác"];
                 const prioBadge = t.priority === "Cao" ? `<span class="text-[9px] font-black text-rose-600 dark:text-rose-400">● Cao</span>` : "";
+                const isDone = t.status === "Hoàn thành";
+                const statusLabel = overdue ? "Quá hạn" : isDone ? "100%" : (t.status === "Đang làm" ? "Đang làm" : "Chưa làm");
+                const completeBtnHtml = editable
+                    ? `<button type="button" aria-pressed="${isDone ? "true" : "false"}" aria-label="${isDone ? "Mở lại công việc" : "Đánh dấu hoàn thành công việc"} ${escapeHtml(t.title)}"
+                            onclick="window.toggleTaskComplete('${escapeHtml(t.id)}', event)"
+                            class="task-complete-btn w-full justify-center mt-2">
+                            <span class="material-symbols-outlined task-complete-icon text-[15px]" aria-hidden="true">${isDone ? "check_circle" : "radio_button_unchecked"}</span>
+                            ${isDone ? "Đã hoàn thành" : "Hoàn thành"}
+                        </button>`
+                    : (isDone ? `<div class="mt-2 flex items-center justify-center gap-1 text-[10px] font-black text-emerald-700 dark:text-emerald-300"><span class="material-symbols-outlined task-complete-icon-filled text-[15px]" aria-hidden="true">check_circle</span>Đã hoàn thành</div>` : "");
                 const linkedCodeClean = String(t.linkedOrderCode || "").replace(/^#/, "").trim();
 
                 cellCards += `
                     <div class="mb-2 p-2.5 rounded-xl border-l-4 shadow-sm hover:shadow-md transition-all cursor-pointer ${style.card}"
                          onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')">
-                        <div class="flex items-center justify-between gap-1 mb-1">
-                            <span class="text-[9px] font-extrabold opacity-75 truncate">${escapeHtml(t.timeSlot || "Linh hoạt")}</span>
+                        <div class="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 mb-1">
+                            <span class="text-[9px] font-extrabold opacity-75 whitespace-nowrap">${escapeHtml(t.timeSlot || "Linh hoạt")}</span>
                             <div class="flex items-center gap-1 shrink-0">
                                 ${prioBadge}
-                                <button type="button" ${editable ? "" : "disabled"}
-                                    title="${editable ? "Đổi nhanh trạng thái" : "Chỉ xem"}"
+                                <button type="button" ${editable && !isDone ? "" : "disabled"}
+                                    title="${editable && !isDone ? "Đổi nhanh trạng thái (Chưa làm → Đang làm)" : "Trạng thái"}"
                                     onclick="window.quickCycleTaskStatus('${escapeHtml(t.id)}', event)"
-                                    class="w-4 h-4 rounded-full flex items-center justify-center border border-current/20 hover:scale-110 transition-transform ${editable ? "" : "opacity-50 cursor-default"}">
-                                    <span class="w-2 h-2 rounded-full ${style.dot}"></span>
+                                    class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black border border-current/20 ${editable && !isDone ? "hover:scale-105 transition-transform" : "cursor-default"}">
+                                    <span class="w-1.5 h-1.5 rounded-full ${style.dot}"></span>${statusLabel}
                                 </button>
                             </div>
                         </div>
-                        <p class="text-[11px] font-bold leading-snug line-clamp-2 mb-1.5">${escapeHtml(t.title)}</p>
+                        <p class="text-[11px] font-bold leading-snug line-clamp-2 mb-1.5 ${isDone ? "line-through opacity-75" : ""}">${escapeHtml(t.title)}</p>
                         <div class="flex flex-wrap items-center gap-1">
                             <span class="px-1.5 py-0.5 rounded text-[9px] font-bold border ${catStyle.badge}">${escapeHtml(t.category)}</span>
                             ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event)" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100/90 text-rose-700 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-200">#${escapeHtml(linkedCodeClean)}</button>` : ""}
@@ -927,6 +992,7 @@ export function renderWeeklySchedule() {
                             ${linkHref ? `<a href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Mở minh chứng" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline"><span class="material-symbols-outlined text-[13px]">link</span></a>` : ""}
                             ${t.blocker ? `<span title="Vướng mắc: ${escapeHtml(t.blocker)}" class="inline-flex items-center text-rose-600 dark:text-rose-400"><span class="material-symbols-outlined text-[13px]">warning</span></span>` : ""}
                         </div>
+                        ${completeBtnHtml}
                     </div>`;
             });
 
@@ -1008,12 +1074,19 @@ export function renderMonthlyCalendar() {
             const overdue = isOverdue(t, todayYMD);
             const style = getStatusBadgeStyle(t.status, overdue);
             const shortOwner = f.user === "all" && t.assignee ? `${t.assignee.split(/\s+/).slice(-1)[0]}: ` : "";
+            const isDone = t.status === "Hoàn thành";
+            const monthEditable = canEditTask(t);
+            const leadHtml = monthEditable
+                ? `<button type="button" aria-pressed="${isDone ? "true" : "false"}" aria-label="${isDone ? "Mở lại công việc" : "Đánh dấu hoàn thành công việc"} ${escapeHtml(t.title)}"
+                        onclick="window.toggleTaskComplete('${escapeHtml(t.id)}', event)" class="task-complete-check shrink-0">
+                        <span class="material-symbols-outlined task-complete-icon text-[16px]" aria-hidden="true">${isDone ? "check_circle" : "radio_button_unchecked"}</span>
+                    </button>`
+                : `<span class="w-1.5 h-1.5 ml-1 rounded-full ${style.dot} shrink-0"></span>`;
             itemsHtml += `
-                <button type="button" onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')"
-                    class="w-full text-left mb-1 px-2 py-1 rounded-lg border-l-2 text-[10px] font-semibold flex items-center gap-1.5 hover:brightness-95 transition-all ${style.card}">
-                    <span class="w-1.5 h-1.5 rounded-full ${style.dot} shrink-0"></span>
-                    <span class="truncate">${escapeHtml(shortOwner + t.title)}</span>
-                </button>`;
+                <div class="w-full mb-1 pr-1.5 rounded-lg border-l-2 text-[10px] font-semibold flex items-center gap-0.5 hover:brightness-95 transition-all ${style.card}">
+                    ${leadHtml}
+                    <button type="button" onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')" class="flex-1 min-w-0 text-left truncate py-1 ${isDone ? "line-through opacity-75" : ""}">${escapeHtml(shortOwner + t.title)}</button>
+                </div>`;
         });
 
         dayOrders.forEach(o => {
@@ -1076,6 +1149,7 @@ export function renderListSchedule() {
         const editable = canEditTask(t);
         const style = getStatusBadgeStyle(t.status, overdue);
         const linkHref = safeUrl(t.resultLink);
+        const isDone = t.status === "Hoàn thành";
 
         return `<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800 transition-colors ${overdue ? "bg-rose-50/30 dark:bg-rose-950/15" : ""}">
             <th scope="row" class="py-3 px-4 text-left align-top whitespace-nowrap border-r border-slate-100 dark:border-slate-800">
@@ -1083,7 +1157,7 @@ export function renderListSchedule() {
                 <div class="text-[10px] font-bold text-slate-400">${escapeHtml(getWeekdayLabel(t.date))} · ${escapeHtml(t.timeSlot)}</div>
             </th>
             <td class="py-3 px-4 align-top min-w-[240px]">
-                <button type="button" onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')" class="text-left font-bold text-xs text-slate-800 dark:text-slate-100 hover:text-primary transition-colors">
+                <button type="button" onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')" class="text-left font-bold text-xs text-slate-800 dark:text-slate-100 hover:text-primary transition-colors ${isDone ? "line-through opacity-70" : ""}">
                     ${escapeHtml(t.title)}
                 </button>
                 ${t.description && !t.description.startsWith("http") ? `<p class="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-0.5">${escapeHtml(t.description)}</p>` : ""}
@@ -1125,12 +1199,21 @@ export function renderListSchedule() {
                 </div>
             </td>
             <td class="py-3 px-3 align-top whitespace-nowrap">
-                <select aria-label="Trạng thái công việc ${escapeHtml(t.title)}"
-                    ${editable ? "" : "disabled"}
-                    onchange="window.inlineUpdateTaskField('${escapeHtml(t.id)}', 'status', this.value)"
-                    class="text-[11px] font-bold rounded-lg px-2 py-1 border border-slate-200 dark:border-slate-700 ${style.pill}">
-                    ${SCHEDULE_STATUSES.map(st => `<option value="${escapeHtml(st)}" ${t.status === st ? "selected" : ""}>${escapeHtml(st)}</option>`).join("")}
-                </select>
+                <div class="flex flex-wrap items-center gap-1.5">
+                    <button type="button" ${editable ? "" : "disabled"} aria-pressed="${isDone ? "true" : "false"}"
+                        aria-label="${isDone ? "Mở lại công việc" : "Đánh dấu hoàn thành công việc"} ${escapeHtml(t.title)}"
+                        onclick="window.toggleTaskComplete('${escapeHtml(t.id)}', event)"
+                        class="task-complete-btn">
+                        <span class="material-symbols-outlined task-complete-icon text-[15px]" aria-hidden="true">${isDone ? "check_circle" : "radio_button_unchecked"}</span>
+                        ${isDone ? "Đã xong" : "Hoàn thành"}
+                    </button>
+                    <select aria-label="Trạng thái công việc ${escapeHtml(t.title)}"
+                        ${editable ? "" : "disabled"}
+                        onchange="window.inlineUpdateTaskField('${escapeHtml(t.id)}', 'status', this.value)"
+                        class="text-[11px] font-bold rounded-lg px-2 py-1 border border-slate-200 dark:border-slate-700 ${style.pill}">
+                        ${SCHEDULE_STATUSES.map(st => `<option value="${escapeHtml(st)}" ${t.status === st ? "selected" : ""}>${escapeHtml(st)}</option>`).join("")}
+                    </select>
+                </div>
             </td>
             <td class="py-3 px-3 align-top whitespace-nowrap">
                 <div class="flex items-center gap-2">
@@ -1728,6 +1811,21 @@ export function openScheduleTaskModal(taskId = null, prefill = {}) {
     if (saveContBtn) saveContBtn.classList.toggle("hidden", !isCreate || !editable);
     if (saveBtn) saveBtn.classList.toggle("hidden", !editable);
 
+    const quickCompleteBtn = document.getElementById("btnQuickCompleteTask");
+    if (quickCompleteBtn) {
+        const isDoneTask = task?.status === "Hoàn thành";
+        quickCompleteBtn.classList.toggle("hidden", isCreate || !editable);
+        quickCompleteBtn.dataset.mode = isDoneTask ? "reopen" : "complete";
+        quickCompleteBtn.classList.toggle("bg-emerald-600", !isDoneTask);
+        quickCompleteBtn.classList.toggle("hover:bg-emerald-700", !isDoneTask);
+        quickCompleteBtn.classList.toggle("bg-slate-600", isDoneTask);
+        quickCompleteBtn.classList.toggle("hover:bg-slate-700", isDoneTask);
+        const qcIcon = document.getElementById("btnQuickCompleteTaskIcon");
+        const qcLabel = document.getElementById("btnQuickCompleteTaskLabel");
+        if (qcIcon) qcIcon.textContent = isDoneTask ? "undo" : "task_alt";
+        if (qcLabel) qcLabel.textContent = isDoneTask ? "Mở lại (Đang làm)" : "Hoàn thành & Lưu";
+    }
+
     if (!dialog.open) dialog.showModal();
 }
 
@@ -1924,6 +2022,47 @@ export async function quickCycleTaskStatus(taskId, event) {
     }
 }
 
+export async function toggleTaskComplete(taskId, event) {
+    if (event) {
+        event.stopPropagation();
+        event.preventDefault?.();
+    }
+    const task = state.tasks.find(t => t.id === taskId);
+    if (!task || !canEditTask(task)) {
+        showToast("Chỉ xem", "Bạn chỉ có thể đổi trạng thái công việc của mình.", "lock", "warning");
+        return;
+    }
+    if (inFlightTaskToggle.has(taskId)) return;
+    inFlightTaskToggle.add(taskId);
+
+    const me = getCurrentUser();
+    const reopening = task.status === "Hoàn thành";
+    const updates = reopening
+        ? { status: "Đang làm", progress: 50, completedDate: "", updatedBy: me.name || task.assignee, updatedAt: serverTimestamp() }
+        : { status: "Hoàn thành", progress: 100, completedDate: task.completedDate || toYMD(new Date()), updatedBy: me.name || task.assignee, updatedAt: serverTimestamp() };
+
+    try {
+        await updateDoc(doc(db, "schedule_tasks", taskId), updates);
+        if (reopening) {
+            showToast("Đã mở lại việc", `"${task.title}" → Đang làm`, "undo", "info");
+        } else {
+            showToast("Đã hoàn thành!", `"${task.title}"`, "task_alt", "success");
+        }
+        if (window.logActivity) {
+            window.logActivity("update", reopening ? "Mở lại công việc" : "Hoàn thành công việc", `${me.name} ${reopening ? "mở lại" : "hoàn thành"} "${task.title}"`);
+        }
+        const scorecard = document.getElementById("memberScorecardDialog");
+        if (scorecard?.open && state.activeScorecardMember) {
+            setTimeout(() => openMemberScorecard(state.activeScorecardMember), 250);
+        }
+    } catch (err) {
+        console.error(err);
+        showToast("Lỗi cập nhật", err.message, "error", "error");
+    } finally {
+        inFlightTaskToggle.delete(taskId);
+    }
+}
+
 export async function inlineUpdateTaskField(taskId, field, rawValue) {
     const task = state.tasks.find(t => t.id === taskId);
     if (!task) return;
@@ -2074,6 +2213,7 @@ export function openMemberScorecard(rawName) {
     if (!dialog) return;
 
     const info = resolveMemberInfo(rawName);
+    state.activeScorecardMember = info.name;
     const today = new Date();
     const todayYMD = toYMD(today);
     const plus7YMD = toYMD(new Date(today.getFullYear(), today.getMonth(), today.getDate() + 7));
@@ -2157,12 +2297,20 @@ export function openMemberScorecard(rawName) {
             ? `<p class="text-xs text-slate-400 py-4 text-center">Chưa có công việc nào.</p>`
             : memberTasks.map(t => {
                 const st = getStatusBadgeStyle(t.status, isOverdue(t, todayYMD));
-                return `<div onclick="window.closeMemberScorecard(); window.openScheduleTaskModal('${escapeHtml(t.id)}')"
-                    class="flex items-center justify-between gap-3 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 cursor-pointer transition-colors">
-                    <div class="min-w-0">
-                        <div class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">${escapeHtml(t.title)}</div>
+                const isDone = t.status === "Hoàn thành";
+                const rowEditable = canEditTask(t);
+                const checkHtml = rowEditable
+                    ? `<button type="button" aria-pressed="${isDone ? "true" : "false"}" aria-label="${isDone ? "Mở lại công việc" : "Đánh dấu hoàn thành công việc"} ${escapeHtml(t.title)}"
+                            onclick="window.toggleTaskComplete('${escapeHtml(t.id)}', event)" class="task-complete-check shrink-0">
+                            <span class="material-symbols-outlined task-complete-icon text-[18px]" aria-hidden="true">${isDone ? "check_circle" : "radio_button_unchecked"}</span>
+                        </button>`
+                    : "";
+                return `<div class="flex items-center gap-2 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition-colors">
+                    ${checkHtml}
+                    <button type="button" onclick="window.closeMemberScorecard(); window.openScheduleTaskModal('${escapeHtml(t.id)}')" class="flex-1 min-w-0 text-left">
+                        <div class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate ${isDone ? "line-through opacity-70" : ""}">${escapeHtml(t.title)}</div>
                         <div class="text-[10px] text-slate-400">${escapeHtml(formatDisplayDate(t.date))} · ${escapeHtml(t.timeSlot)} · ${escapeHtml(t.category)}</div>
-                    </div>
+                    </button>
                     <span class="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${st.pill}">${escapeHtml(t.status)}</span>
                 </div>`;
             }).join("");
@@ -2317,7 +2465,7 @@ async function handleScheduleExcelFile(file) {
                 department: info.dept,
                 approver: String(r[3] || "").trim(),
                 title,
-                category: SCHEDULE_CATEGORIES.includes(String(r[5] || "").trim()) ? String(r[5]).trim() : "Khác",
+                category: resolveScheduleCategory(r[5], title, "Khác"),
                 description: desc,
                 resultLink: urlMatch ? urlMatch[0] : "",
                 source,
@@ -2792,7 +2940,7 @@ function parseBulkPasteText() {
         }
 
         if (!titlePart) return;
-        const catGuess = SCHEDULE_CATEGORIES.find(c => c.toLowerCase() === (parts[1] || "").toLowerCase()) || "Hình ảnh AI";
+        const catGuess = resolveScheduleCategory(parts[1], titlePart, "Hình ảnh AI");
         const hasManualHrs = Boolean(parts[2] && String(parts[2]).trim());
         const hrs = hasManualHrs ? parseHours(parts[2]) : (timeSlot ? (parseTimeSlotInfo(timeSlot).hours ?? "") : "");
         const qty = parts[3] || "";
@@ -2892,7 +3040,7 @@ function insertSelectedOrdersToBulk() {
             date: rowDate,
             timeSlot: "Linh hoạt",
             title: o.title || `Đơn #${o.code || ""}`,
-            category: mapOrderCategoryToSchedule(o.category),
+            category: mapOrderCategoryToSchedule(o.category, o.title),
             priority: "Cao",
             unit: "Việc",
             linkedOrderCode: o.code || "",
@@ -3088,7 +3236,7 @@ function bindScheduleUIEvents() {
         if (!order) return;
         const normFn = window._normalizeDateToYMD || normalizeDateYMD;
         document.getElementById("taskTitle").value = order.title || `Đơn #${order.code || ""}`;
-        document.getElementById("taskCategory").value = mapOrderCategoryToSchedule(order.category);
+        document.getElementById("taskCategory").value = mapOrderCategoryToSchedule(order.category, order.title);
         document.getElementById("taskLinkedOrder").value = order.code || "";
         if (order.deadline) document.getElementById("taskDeadline").value = normFn(order.deadline);
         if (order.content && !document.getElementById("taskDescription").value) {
@@ -3177,6 +3325,27 @@ function bindScheduleUIEvents() {
     });
     document.getElementById("btnConfirmDeferTask")?.addEventListener("click", confirmDeferTask);
     document.getElementById("btnDeleteScheduleTask")?.addEventListener("click", deleteScheduleTask);
+    document.getElementById("btnQuickCompleteTask")?.addEventListener("click", (e) => {
+        const form = document.getElementById("scheduleTaskForm");
+        if (form && !form.reportValidity()) return;
+        const reopen = e.currentTarget.dataset.mode === "reopen";
+        const statusEl = document.getElementById("taskStatus");
+        const progEl = document.getElementById("taskProgress");
+        const rangeEl = document.getElementById("taskProgressRange");
+        const compEl = document.getElementById("taskCompletedDate");
+        if (reopen) {
+            if (statusEl) statusEl.value = "Đang làm";
+            if (progEl) progEl.value = 50;
+            if (rangeEl) rangeEl.value = 50;
+            if (compEl) compEl.value = "";
+        } else {
+            if (statusEl) statusEl.value = "Hoàn thành";
+            if (progEl) progEl.value = 100;
+            if (rangeEl) rangeEl.value = 100;
+            if (compEl && !compEl.value) compEl.value = toYMD(new Date());
+        }
+        saveScheduleTask(null, false);
+    });
 
     document.getElementById("scheduleExcelInput")?.addEventListener("change", (e) => {
         const file = e.target.files?.[0];
@@ -3354,6 +3523,7 @@ window.submitBulkScheduleTasks = submitBulkScheduleTasks;
 window.openMemberScorecard = openMemberScorecard;
 window.closeMemberScorecard = closeMemberScorecard;
 window.quickCycleTaskStatus = quickCycleTaskStatus;
+window.toggleTaskComplete = toggleTaskComplete;
 window.inlineUpdateTaskField = inlineUpdateTaskField;
 window.jumpToOrderByCode = jumpToOrderByCode;
 window.openScheduleFromOrder = openScheduleFromOrder;

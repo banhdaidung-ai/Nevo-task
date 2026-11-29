@@ -253,10 +253,14 @@ window.syncCurrentOrderToSchedule = async function() {
     const deadline = document.getElementById('editOrderDeadline')?.value || toLocalYMD(order.deadline) || '';
     const plainDesc = stripHtmlToText(document.getElementById('editOrderContent')?.innerHTML || order.content || '').slice(0, 300);
 
+    const lowerTitle = String(title || '').toLowerCase();
+    const videoCategory = (lowerTitle.includes('dựng') || lowerTitle.includes('edit')) && !lowerTitle.includes('quay') ? 'Dựng video' : 'Quay video';
+    const photoCategory = (lowerTitle.includes('hậu kỳ') || lowerTitle.includes('retouch')) && !lowerTitle.includes('chụp') ? 'Hậu kỳ ảnh' : 'Chụp ảnh';
+
     const assignments = [
         { name: document.getElementById('editOrderStylist')?.value || order.stylist, category: 'Styling mixmatch', roleTitle: 'Styling' },
-        { name: document.getElementById('editOrderVideo')?.value || order.assignedVideo, category: 'Quay / dựng video', roleTitle: 'Video' },
-        { name: document.getElementById('editOrderPhoto')?.value || order.assignedPhoto, category: 'Chụp / hậu kỳ ảnh', roleTitle: 'Photo' },
+        { name: document.getElementById('editOrderVideo')?.value || order.assignedVideo, category: videoCategory, roleTitle: 'Video' },
+        { name: document.getElementById('editOrderPhoto')?.value || order.assignedPhoto, category: photoCategory, roleTitle: 'Photo' },
         { name: document.getElementById('editOrderDesign')?.value || order.assignedDesign, category: 'Thiết kế', roleTitle: 'Design' }
     ].filter(a => a.name && a.name !== '-');
 

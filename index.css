@@ -770,3 +770,94 @@ html.dark .cmd-item.active {
   background: rgba(225, 29, 72, 0.22);
   color: #fda4af;
 }
+
+
+/* ===== One-click task completion controls ===== */
+.task-complete-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-block-size: 26px;
+  min-inline-size: 26px;
+  padding: 0.25rem 0.6rem;
+  border-radius: 0.55rem;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.1;
+  cursor: pointer;
+  border: 1px solid rgba(5, 150, 105, 0.38);
+  background: rgba(255, 255, 255, 0.88);
+  color: #047857;
+  transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, transform 150ms ease-out, box-shadow 150ms ease-out;
+}
+.task-complete-btn:hover:not(:disabled) {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(5, 150, 105, 0.28);
+}
+.task-complete-btn:active:not(:disabled) { transform: scale(0.96); }
+.task-complete-btn:focus-visible { outline: 2px solid #059669; outline-offset: 2px; }
+.task-complete-btn[aria-pressed="true"] {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+}
+.task-complete-btn[aria-pressed="true"]:hover:not(:disabled) {
+  background: #047857;
+  border-color: #047857;
+}
+.task-complete-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.task-complete-check {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-block-size: 24px;
+  min-inline-size: 24px;
+  border-radius: 9999px;
+  color: #64748b;
+  background: transparent;
+  cursor: pointer;
+  transition: color 150ms ease-out, background-color 150ms ease-out, transform 150ms ease-out;
+}
+.task-complete-check:hover:not(:disabled) {
+  color: #059669;
+  background: rgba(16, 185, 129, 0.14);
+}
+.task-complete-check:active:not(:disabled) { transform: scale(0.92); }
+.task-complete-check:focus-visible { outline: 2px solid #059669; outline-offset: 1px; }
+.task-complete-check[aria-pressed="true"] { color: #059669; }
+
+.task-complete-btn[aria-pressed="true"] .task-complete-icon,
+.task-complete-check[aria-pressed="true"] .task-complete-icon,
+.task-complete-icon-filled {
+  font-variation-settings: 'FILL' 1, 'wght' 600, 'GRAD' 0, 'opsz' 20;
+}
+
+html.dark .task-complete-btn {
+  background: rgba(15, 23, 42, 0.75);
+  border-color: rgba(52, 211, 153, 0.5);
+  color: #6ee7b7;
+}
+html.dark .task-complete-btn:hover:not(:disabled) {
+  background: #059669;
+  border-color: #34d399;
+  color: #ffffff;
+}
+html.dark .task-complete-btn[aria-pressed="true"] {
+  background: #059669;
+  border-color: #34d399;
+  color: #ffffff;
+}
+html.dark .task-complete-check { color: #94a3b8; }
+html.dark .task-complete-check:hover:not(:disabled) {
+  color: #6ee7b7;
+  background: rgba(52, 211, 153, 0.16);
+}
+html.dark .task-complete-check[aria-pressed="true"] { color: #34d399; }
+
+@media (pointer: coarse) {
+  .task-complete-btn { min-block-size: 34px; padding: 0.35rem 0.7rem; }
+  .task-complete-check { min-block-size: 30px; min-inline-size: 30px; }
+}

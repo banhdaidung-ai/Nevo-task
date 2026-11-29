@@ -35,7 +35,7 @@
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&family=Inter:wght@300..700&display=swap" as="style">
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" as="style">
     <!-- Local CSS (critical, loads first) -->
-    <link rel="stylesheet" href="index.css?v=20261130">
+    <link rel="stylesheet" href="index.css?v=20261130-2">
     <!-- Tailwind CSS (render-blocking, required for layout) -->
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <!-- Non-critical JS: defer to load AFTER HTML parsing -->
@@ -3548,9 +3548,11 @@
                     <label for="taskCategory" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Hạng mục / dự án</label>
                     <select id="taskCategory" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold">
                         <option value="Hình ảnh AI">Hình ảnh AI</option>
-                        <option value="Quay / dựng video">Quay / dựng video</option>
+                        <option value="Quay video">Quay video</option>
+                        <option value="Dựng video">Dựng video</option>
                         <option value="Thiết kế">Thiết kế</option>
-                        <option value="Chụp / hậu kỳ ảnh">Chụp / hậu kỳ ảnh</option>
+                        <option value="Chụp ảnh">Chụp ảnh</option>
+                        <option value="Hậu kỳ ảnh">Hậu kỳ ảnh</option>
                         <option value="Styling mixmatch">Styling mixmatch</option>
                         <option value="Nội dung / kịch bản">Nội dung / kịch bản</option>
                         <option value="Họp / điều phối">Họp / điều phối</option>
@@ -3727,6 +3729,10 @@
                 <button id="btnSaveAndContinueTask" type="button" class="px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-primary text-xs font-black hover:bg-rose-100 transition-colors">
                     Lưu &amp; Thêm tiếp
                 </button>
+                <button id="btnQuickCompleteTask" type="button" class="hidden px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black shadow-md shadow-emerald-600/20 transition-all inline-flex items-center gap-1.5 active:scale-95">
+                    <span id="btnQuickCompleteTaskIcon" class="material-symbols-outlined text-[16px]" aria-hidden="true">task_alt</span>
+                    <span id="btnQuickCompleteTaskLabel">Hoàn thành &amp; Lưu</span>
+                </button>
                 <button id="btnSaveScheduleTask" type="submit" class="px-6 py-2.5 rounded-xl bg-gradient-primary text-white text-xs font-black shadow-lg shadow-primary/25 hover:opacity-95 transition-all">
                     Lưu công việc
                 </button>
@@ -3849,9 +3855,9 @@
         <!-- Collapsible Quick Paste Panel -->
         <div id="bulkPastePanel" class="hidden shrink-0 p-4 rounded-2xl bg-amber-50/50 dark:bg-amber-950/20 border border-amber-200/80 dark:border-amber-800/50 space-y-2.5">
             <p class="text-[11px] font-bold text-amber-900 dark:text-amber-200">
-                Dán nhiều dòng công việc (mỗi dòng 1 việc). Hỗ trợ copy từ Excel/Google Sheet hoặc viết nhanh: <code class="px-1 py-0.5 rounded bg-white/80 dark:bg-slate-800">T2: 08:00-10:00 Chụp 5 mã | Chụp / hậu kỳ ảnh | 2 | 5</code>
+                Dán nhiều dòng công việc (mỗi dòng 1 việc). Hỗ trợ copy từ Excel/Google Sheet hoặc viết nhanh: <code class="px-1 py-0.5 rounded bg-white/80 dark:bg-slate-800">T2: 08:00-10:00 Chụp 5 mã | Chụp ảnh | 2 | 5</code>
             </p>
-            <textarea id="bulkPasteInput" rows="4" placeholder="- 08:00-10:00 Họp kế hoạch tuần team Creative&#10;- AI ảnh SPM model studio | Hình ảnh AI | 3 | 10&#10;- T4: Retouch ảnh sản phẩm tuần 3 | Chụp / hậu kỳ ảnh | 2 | 20" class="bulk-grid-input font-normal"></textarea>
+            <textarea id="bulkPasteInput" rows="4" placeholder="- 08:00-10:00 Họp kế hoạch tuần team Creative&#10;- AI ảnh SPM model studio | Hình ảnh AI | 3 | 10&#10;- T4: Retouch ảnh sản phẩm tuần 3 | Hậu kỳ ảnh | 2 | 20" class="bulk-grid-input font-normal"></textarea>
             <div class="flex justify-end gap-2">
                 <button type="button" onclick="document.getElementById('bulkPastePanel').classList.add('hidden')" class="px-3 py-1.5 rounded-lg text-xs font-bold text-slate-500 hover:bg-slate-200/50">Đóng</button>
                 <button id="btnParseBulkPaste" type="button" class="px-4 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-black hover:bg-amber-700">Tách thành dòng vào bảng</button>
@@ -3976,9 +3982,9 @@
 <script type="module" src="security-utils.js?v=20261120-2"></script>
 <script type="module" src="main.js?v=20261120-2"></script>
 <script type="module" src="orders-manager.js?v=20261120-2"></script>
-<script type="module" src="schedule-manager.js?v=20261130"></script>
+<script type="module" src="schedule-manager.js?v=20261130-2"></script>
 <script type="module" src="notifications-palette.js?v=20261120-2"></script>
-<script type="module" src="collaboration-kanban.js?v=20261120-2"></script>
+<script type="module" src="collaboration-kanban.js?v=20261130-2"></script>
 
 <!-- ====== JAVASCRIPT ====== -->
 <script>
