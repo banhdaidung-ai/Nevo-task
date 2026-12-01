@@ -1490,7 +1490,7 @@ window.switchOrdersView = function(viewMode) {
     if (viewMode === 'weekly') {
         window.renderWeeklyBoard?.();
     } else if (viewMode === 'kanban') {
-        window.renderOrdersTable(); // Recomputes window.currentFilteredOrders cleanly
+        window.computeFilteredOrders(); // Chỉ tính lại window.currentFilteredOrders, không dựng lại bảng đang ẩn
         window.renderKanbanBoard?.();
     } else {
         window.renderOrdersTable();
@@ -1871,10 +1871,7 @@ window.toggleCalendarSyncMenu = function(event) {
 
 // =========================================================================
 
-window.renderOrdersTable = function() {
-    const tbodyFull = document.getElementById('ordersTableBody');
-    if (!tbodyFull) return;
-
+window.computeFilteredOrders = function() {
     // Update Stats based on allOrdersData (Global Totals)
     // "Đang xử lý" = tất cả trạng thái KHÔNG PHẢI "Chờ duyệt", "Hoàn thành", "Hủy"
     let totalAll = 0, waiting = 0, processing = 0, done = 0, canceled = 0;
@@ -1913,8 +1910,19 @@ window.renderOrdersTable = function() {
         if (document.getElementById('statCompleted')) document.getElementById('statCompleted').textContent = done;
     }
 
+    // Đọc các giá trị lọc từ DOM MỘT LẦN trước vòng lặp (tránh query DOM cho từng đơn hàng)
+    const qSearch = document.getElementById('filterSearch')?.value.trim().toLowerCase() || '';
+    const qStatus = document.getElementById('filterStatus')?.value || '';
+    const activeColumnTextFilters = [];
+    document.querySelectorAll('.column-filter').forEach(input => {
+        const key = input.dataset.column;
+        const val = input.value.trim().toLowerCase();
+        if (val && key) activeColumnTextFilters.push({ key, val });
+    });
+    const columnFilterKeys = Object.keys(columnFilters);
+
     // Filter
-    let filtered = window.allOrdersData.filter(data => {
+    let filtered = (window.allOrdersData || []).filter(data => {
         // Active Tab Filter (My Jobs)
         if (activeTab === 'tab-my') {
             const isRelated = data.requester === currentUserName || data.stylist === currentUserName || data.assignedVideo === currentUserName || data.assignedPhoto === currentUserName || data.assignedDesign === currentUserName;
@@ -1922,7 +1930,6 @@ window.renderOrdersTable = function() {
         }
 
         // Search Input (Global Title/Code)
-        const qSearch = document.getElementById('filterSearch')?.value.trim().toLowerCase();
         if (qSearch) {
             const code = (data.code || '').toLowerCase();
             const title = (data.title || '').toLowerCase();
@@ -1932,23 +1939,16 @@ window.renderOrdersTable = function() {
         }
 
         // Quick Status Filter
-        const qStatus = document.getElementById('filterStatus')?.value;
         if (qStatus && data.status !== qStatus) return false;
 
         // Column-specific Text Filters (From Filter Row inputs)
-        let matchTextInputs = true;
-        document.querySelectorAll('.column-filter').forEach(input => {
-            const key = input.dataset.column;
-            const val = input.value.trim().toLowerCase();
-            if (val && key) {
-                const itemVal = String(data[key] || '').toLowerCase();
-                if (!itemVal.includes(val)) matchTextInputs = false;
-            }
-        });
-        if (!matchTextInputs) return false;
+        for (const { key, val } of activeColumnTextFilters) {
+            const itemVal = String(data[key] || '').toLowerCase();
+            if (!itemVal.includes(val)) return false;
+        }
 
         // Multi-select and Date-range Filters
-        const matchColumns = Object.keys(columnFilters).every(key => {
+        const matchColumns = columnFilterKeys.every(key => {
             const filterVal = columnFilters[key];
             
             // Check for date range
@@ -2006,8 +2006,44 @@ window.renderOrdersTable = function() {
         return matchColumns;
     });
 
+    // Sorting
+    if (sortConfig.key) {
+        filtered.sort((a, b) => {
+            let valA = sortConfig.key === 'orderDate' ? (a.orderDate || a.createdAt) : a[sortConfig.key];
+            let valB = sortConfig.key === 'orderDate' ? (b.orderDate || b.createdAt) : b[sortConfig.key];
+
+            if (sortConfig.key === 'totalCost') {
+                const numA = parseCurrencyNumber(valA);
+                const numB = parseCurrencyNumber(valB);
+                return sortConfig.direction === 'asc' ? numA - numB : numB - numA;
+            }
+
+            // Normalize values for date sorting
+            if (['createdAt', 'orderDate', 'deployDate', 'deadline'].includes(sortConfig.key)) {
+                const timeA = toEpochMs(valA);
+                const timeB = toEpochMs(valB);
+                return sortConfig.direction === 'asc' ? timeA - timeB : timeB - timeA;
+            }
+
+            valA = String(valA || '').toLowerCase();
+            valB = String(valB || '').toLowerCase();
+
+            return sortConfig.direction === 'asc'
+                ? valA.localeCompare(valB, 'vi')
+                : valB.localeCompare(valA, 'vi');
+        });
+    }
+
     // Save filtered results for Excel Export
     window.currentFilteredOrders = filtered;
+    return { filtered, activeTab, totalAll, myTotal, currentUserName };
+};
+
+window.renderOrdersTable = function() {
+    const tbodyFull = document.getElementById('ordersTableBody');
+    if (!tbodyFull) return;
+
+    const { filtered, activeTab, totalAll, myTotal, currentUserName } = window.computeFilteredOrders();
 
     // === THỐNG KÊ KẾT QUẢ LỌC ===
     const isFilterActive = filtered.length !== (activeTab === 'tab-my' ? (window.allOrdersData || []).filter(o => {
@@ -2069,34 +2105,6 @@ window.renderOrdersTable = function() {
         }
     }
 
-    // Sorting
-    if (sortConfig.key) {
-        filtered.sort((a, b) => {
-            let valA = sortConfig.key === 'orderDate' ? (a.orderDate || a.createdAt) : a[sortConfig.key];
-            let valB = sortConfig.key === 'orderDate' ? (b.orderDate || b.createdAt) : b[sortConfig.key];
-
-            if (sortConfig.key === 'totalCost') {
-                const numA = parseCurrencyNumber(valA);
-                const numB = parseCurrencyNumber(valB);
-                return sortConfig.direction === 'asc' ? numA - numB : numB - numA;
-            }
-
-            // Normalize values for date sorting
-            if (['createdAt', 'orderDate', 'deployDate', 'deadline'].includes(sortConfig.key)) {
-                const timeA = toEpochMs(valA);
-                const timeB = toEpochMs(valB);
-                return sortConfig.direction === 'asc' ? timeA - timeB : timeB - timeA;
-            }
-
-            valA = String(valA || '').toLowerCase();
-            valB = String(valB || '').toLowerCase();
-
-            return sortConfig.direction === 'asc'
-                ? valA.localeCompare(valB, 'vi')
-                : valB.localeCompare(valA, 'vi');
-        });
-    }
-
     // Set Sort Icons visually in Headers
     document.querySelectorAll('.sort-icon').forEach(icon => {
         const headerKey = icon.closest('th')?.getAttribute('onclick')?.match(/'([^']+)'/)?.[1];
@@ -2143,6 +2151,12 @@ window.renderOrdersTable = function() {
         });
     }
 
+    // Bảng tra cứu nhanh (O(1)) thay cho .find() lặp lại trên từng dòng
+    const userByName = new Map();
+    (window.allUsersData || []).forEach(u => { if (u && u.name && !userByName.has(u.name)) userByName.set(u.name, u); });
+    const statusByName = new Map();
+    (window.orderStatusesData || []).forEach(st => { if (st && st.name && !statusByName.has(st.name)) statusByName.set(st.name, st); });
+
     pagedData.forEach((data) => {
         // Check for group header
         if (isGroupingActive) {
@@ -2172,7 +2186,7 @@ window.renderOrdersTable = function() {
         const deployText = formatDateDisplay(data.deployDate);
         const deadlineText = formatDateDisplay(data.deadline);
 
-        const currentStatus = (window.orderStatusesData || []).find(s => s.name === data.status);
+        const currentStatus = statusByName.get(data.status);
         const badgeClasses = currentStatus ? currentStatus.color : 'bg-slate-100 text-slate-600 border-slate-200';
         const statusBadgeFull = `<span class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${badgeClasses} uppercase tracking-wider shadow-sm">${data.status || 'Chờ duyệt'}</span>`;
         
@@ -2199,7 +2213,7 @@ window.renderOrdersTable = function() {
         // Function to get user badge (XSS-safe)
         const getUserBadge = (name) => {
             if (!name || name === '-') return '<span class="text-slate-400">-</span>';
-            const u = (window.allUsersData || []).find(x => x.name === name);
+            const u = userByName.get(name);
             const roleClass = u ? `badge-${escapeHtml(u.role || 'default')}` : 'badge-default';
             return `<span class="name-badge ${roleClass} cursor-help" 
                 onmouseenter="window.showUserTooltip(event, '${escapeJsStr(name)}')" 

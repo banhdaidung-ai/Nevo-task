@@ -274,6 +274,7 @@ function attachMonthRealtimeListener(collName, monthVal) {
         // Avoid disrupting active inline cell editing
         if (document.querySelector('#products-table .tabulator-editing')) return;
 
+        if (snap.docChanges().length > 0) invalidateAllYearCache();
         snap.docChanges().forEach(change => {
             const d = change.doc;
             const rowObj = {
@@ -339,11 +340,27 @@ async function loadTableData() {
     }
 }
 
+// Bộ nhớ đệm phiên cho tab "Xem toàn bộ" (tránh 12-48 truy vấn Firestore mỗi lần chuyển tab)
+const allYearCache = new Map();
+const ALL_YEAR_CACHE_TTL = 60 * 1000;
+function invalidateAllYearCache() { allYearCache.clear(); }
+
 // Load All Year Data for "Xem toàn bộ" tab
-async function loadAllYearData(year = "2026") {
+async function loadAllYearData(year = "2026", { forceRefresh = false } = {}) {
     if (activeRealtimeUnsub) {
         activeRealtimeUnsub();
         activeRealtimeUnsub = null;
+    }
+    const cached = allYearCache.get(year);
+    if (!forceRefresh && cached && (Date.now() - cached.timestamp < ALL_YEAR_CACHE_TTL)) {
+        allProductsData = cached.data;
+        if (table) {
+            try { table.showColumn('_monthStr'); } catch (e) {}
+            await table.setData(allProductsData);
+            updateStats(allProductsData);
+        }
+        setSyncing(false);
+        return allProductsData;
     }
     setSyncing(true);
     try {
@@ -417,6 +434,7 @@ async function loadAllYearData(year = "2026") {
         });
 
         allProductsData = uniqueProducts;
+        allYearCache.set(year, { data: uniqueProducts, timestamp: Date.now() });
 
         if (table) {
             try { table.showColumn('_monthStr'); } catch (e) {}
@@ -517,6 +535,7 @@ async function migrateOldStatuses() {
         console.log(`✅ Migration done: ${updatedCount} documents updated in ${COLLECTION_NAME}`);
 
         // Reload table data if any updates were made
+        if (updatedCount > 0) invalidateAllYearCache();
         if (updatedCount > 0 && table) {
             await loadTableData();
         }
@@ -530,6 +549,9 @@ async function init() {
     setupMonths();
     setSyncing(true);
     
+    // Tải dữ liệu bảng song song với việc đọc cấu hình (không chờ tuần tự)
+    const tableDataPromise = loadTableData();
+
     // Fetch Settings
     let customCols = [];
     try {
@@ -906,11 +928,14 @@ async function init() {
         const genericSubfolders = allSubfolders
             .filter(f => folderMatchRank(f.name) === 99 && !productCodePattern.test(f.name || ""))
             .slice(0, 6);
-        const subfolders = [...matchingSubfolders, ...genericSubfolders];
-
-        for (const folder of subfolders) {
-            const subData = await getCachedFolderFiles(folder.id, token);
-            if (subData.status === 200) {
+        // Quét song song danh sách thư mục con (giữ nguyên thứ tự ưu tiên khi xét kết quả)
+        const scanSubfolderBatch = async (batch) => {
+            if (!batch.length) return null;
+            const results = await Promise.all(
+                batch.map(folder => getCachedFolderFiles(folder.id, token).then(subData => ({ folder, subData })))
+            );
+            for (const { folder, subData } of results) {
+                if (subData.status !== 200) continue;
                 for (const candidate of searchCandidates) {
                     const bestMatch = findBestImageMatch(subData.files, candidate);
                     if (bestMatch) return { status: 200, file: bestMatch };
@@ -920,9 +945,12 @@ async function init() {
                     f => f.mimeType === 'application/vnd.google-apps.folder' && folderMatchRank(f.name) < 99
                 );
                 subSubfolders.sort((a, b) => folderMatchRank(a.name) - folderMatchRank(b.name));
-                for (const sub2 of subSubfolders) {
-                    const sub2Data = await getCachedFolderFiles(sub2.id, token);
-                    if (sub2Data.status === 200) {
+                if (subSubfolders.length) {
+                    const sub2Results = await Promise.all(
+                        subSubfolders.map(sub2 => getCachedFolderFiles(sub2.id, token))
+                    );
+                    for (const sub2Data of sub2Results) {
+                        if (sub2Data.status !== 200) continue;
                         for (const candidate of searchCandidates) {
                             const bestMatch = findBestImageMatch(sub2Data.files, candidate);
                             if (bestMatch) return { status: 200, file: bestMatch };
@@ -937,7 +965,13 @@ async function init() {
                     if (firstImg) return { status: 200, file: firstImg };
                 }
             }
-        }
+            return null;
+        };
+
+        const matchedResult = await scanSubfolderBatch(matchingSubfolders);
+        if (matchedResult) return matchedResult;
+        const genericResult = await scanSubfolderBatch(genericSubfolders);
+        if (genericResult) return genericResult;
         return { status: 200, file: null };
     }
 
@@ -1266,7 +1300,7 @@ async function init() {
         return el;
     };
 
-    const tableData = await loadTableData();
+    const tableData = await tableDataPromise;
     // Auto-migrate old status values ("Chưa có", "Chưa chụp") → "Chưa thực hiện"
     migrateOldStatuses();
 
@@ -1519,6 +1553,7 @@ async function init() {
     table.on("cellEditing", function(cell) { cell.getRow().deselect(); });
     table.on("dataLoaded", updateStats);
     table.on("dataChanged", updateStats);
+    table.on("dataChanged", invalidateAllYearCache);
     table.on("dataFiltered", function(filters, rows) {
         const data = rows.map(r => r.getData());
         updateStats(data);
@@ -1562,6 +1597,7 @@ async function init() {
         fillSource.getElement().style.boxShadow = "";
 
         if (fillTargets.length > 0) {
+            invalidateAllYearCache();
             setSyncing(true);
             for (const cell of fillTargets) {
                 cell.getElement().style.outline = "";
@@ -1603,6 +1639,7 @@ async function init() {
     // --- FIREBASE SYNC (Inline Edit + Undo/Redo + Clipboard Paste) ---
     async function persistCellChange(cell) {
         if (isViewer) return;
+        invalidateAllYearCache();
         const row = cell.getRow();
         const data = row.getData();
         const field = cell.getField();
@@ -1649,6 +1686,7 @@ async function init() {
     });
     table.on("clipboardPasted", async function(clipboard, rowData, rows) {
         if (isUser || !Array.isArray(rows) || rows.length === 0) return;
+        invalidateAllYearCache();
         setSyncing(true);
         try {
             const targetColl = COLLECTION_NAME || `new_products_${currentMonth}`;
@@ -1680,6 +1718,7 @@ async function init() {
     // Add Row (respects currently selected month in 'month' view)
     document.getElementById("btn-add-row").addEventListener("click", async () => {
         if (isUser) return;
+        invalidateAllYearCache();
         setSyncing(true);
         try {
             const now = new Date();
@@ -2063,6 +2102,7 @@ async function init() {
 
         if (!result.isConfirmed) return;
 
+        invalidateAllYearCache();
         setSyncing(true);
         try {
             const buffer = await file.arrayBuffer();
@@ -2407,6 +2447,7 @@ async function init() {
         });
 
         if (result.isConfirmed) {
+            invalidateAllYearCache();
             setSyncing(true);
             try {
                 for (const row of selectedRows) {

@@ -265,7 +265,7 @@ window.handleNotificationClick = async function(notifId) {
     }
     if (item.taskId && typeof window.openScheduleTaskModal === 'function') {
         navigateTo('reports');
-        setTimeout(() => window.openScheduleTaskModal(item.taskId), 260);
+        requestAnimationFrame(() => window.openScheduleTaskModal(item.taskId));
         return;
     }
     if (item.linkPage) {
@@ -368,10 +368,10 @@ function buildCommandCandidates(rawQuery) {
 
     const actions = [
         { group: 'Lệnh nhanh', icon: 'add_circle', title: 'Tạo đơn hàng Creative mới', sub: 'Mở trang khởi tạo đơn hàng NV-xxxx', run: () => navigateTo('create-order') },
-        { group: 'Lệnh nhanh', icon: 'view_kanban', title: 'Mở Bảng Kanban Đơn hàng (Kéo-Thả)', sub: 'Xem & kéo thả tiến độ đơn hàng trực quan', run: () => { navigateTo('orders'); setTimeout(() => window.switchOrdersView?.('kanban'), 220); } },
-        { group: 'Lệnh nhanh', icon: 'view_week', title: 'Mở Lưới Tuần Triển khai Đơn hàng', sub: 'Lịch triển khai Thứ 2 → Chủ Nhật', run: () => { navigateTo('orders'); setTimeout(() => window.switchOrdersView?.('weekly'), 220); } },
+        { group: 'Lệnh nhanh', icon: 'view_kanban', title: 'Mở Bảng Kanban Đơn hàng (Kéo-Thả)', sub: 'Xem & kéo thả tiến độ đơn hàng trực quan', run: () => { navigateTo('orders'); requestAnimationFrame(() => window.switchOrdersView?.('kanban')); } },
+        { group: 'Lệnh nhanh', icon: 'view_week', title: 'Mở Lưới Tuần Triển khai Đơn hàng', sub: 'Lịch triển khai Thứ 2 → Chủ Nhật', run: () => { navigateTo('orders'); requestAnimationFrame(() => window.switchOrdersView?.('weekly')); } },
         { group: 'Lệnh nhanh', icon: 'calendar_month', title: 'Mở Lịch làm việc & KPI Thành viên', sub: 'Theo dõi lịch tuần, tháng & 14 chỉ số đo lường', run: () => navigateTo('reports') },
-        { group: 'Lệnh nhanh', icon: 'playlist_add', title: 'Lập lịch làm việc hàng loạt (Ngày / Tuần)', sub: 'Nhập nhanh công việc theo bảng thông minh', run: () => { navigateTo('reports'); setTimeout(() => window.openBulkScheduleModal?.({ mode: 'week' }), 240); } },
+        { group: 'Lệnh nhanh', icon: 'playlist_add', title: 'Lập lịch làm việc hàng loạt (Ngày / Tuần)', sub: 'Nhập nhanh công việc theo bảng thông minh', run: () => { navigateTo('reports'); requestAnimationFrame(() => window.openBulkScheduleModal?.({ mode: 'week' })); } },
         { group: 'Lệnh nhanh', icon: 'event_note', title: 'Mở Bảng Kế hoạch Chiến dịch Tháng', sub: 'So sánh Kế hoạch vs Thực tế phòng ban', run: () => navigateTo('planning') },
         { group: 'Lệnh nhanh', icon: 'payments', title: 'Mở Báo cáo Chi phí & Sổ cái Tài chính', sub: 'Quản lý dự toán sản xuất & thực chi', run: () => navigateTo('budgetReport') },
         { group: 'Lệnh nhanh', icon: 'analytics', title: 'Mở Báo cáo Phân tích SLA Chi tiết', sub: 'Thời gian xử lý TB, tỷ lệ đúng hạn, xu hướng', run: () => navigateTo('detailed-report') },
@@ -424,7 +424,7 @@ function buildCommandCandidates(rawQuery) {
                     sub: `Phòng: ${u.dept || '-'} · Xem thẻ điểm hiệu suất KPI`,
                     run: () => {
                         navigateTo('reports');
-                        setTimeout(() => window.openMemberScorecard?.(u.name), 240);
+                        requestAnimationFrame(() => window.openMemberScorecard?.(u.name));
                     }
                 });
             }
@@ -441,7 +441,7 @@ function buildCommandCandidates(rawQuery) {
                     sub: `${t.assignee || '-'} · ${t.date || ''} · ${t.status || ''}`,
                     run: () => {
                         navigateTo('reports');
-                        setTimeout(() => window.openScheduleTaskModal?.(t.id), 240);
+                        requestAnimationFrame(() => window.openScheduleTaskModal?.(t.id));
                     }
                 });
             }

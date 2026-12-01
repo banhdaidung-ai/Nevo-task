@@ -73,12 +73,9 @@
         @keyframes spin { to { transform: rotate(360deg); } }
         @keyframes shake { 0%,100%{transform:translateX(0)} 20%{transform:translateX(-6px)} 40%{transform:translateX(6px)} 60%{transform:translateX(-4px)} 80%{transform:translateX(4px)} }
 
-        .animate-fade-in-up  { animation: fadeInUp 0.5s ease-out both; }
-        .animate-slide-in    { animation: slideIn 0.4s ease-out both; }
-        .delay-1 { animation-delay: 0.05s; }
-        .delay-2 { animation-delay: 0.1s; }
-        .delay-3 { animation-delay: 0.15s; }
-        .delay-4 { animation-delay: 0.2s; }
+        .animate-fade-in-up  { animation: none; }
+        .animate-slide-in    { animation: slideIn 0.2s ease-out both; }
+        .delay-1, .delay-2, .delay-3, .delay-4 { animation-delay: 0s; }
 
         /* Table row hover */
         .table-row { transition: background 0.15s ease; }
@@ -1775,6 +1772,9 @@
     ];
 
     const VALID_ADMIN_TABS = ['overview', 'users', 'depts', 'statuses', 'categories', 'roles', 'activities', 'orderwindow', 'integrations'];
+    let _owLastLoadedAt = 0;
+    let _intLastLoadedAt = 0;
+    const ADMIN_TAB_CACHE_MS = 30000;
 
     // =============================================
     // FIREBASE SYNC (Linked to window.db)
@@ -1791,102 +1791,6 @@
             switchTab('overview');
         }
         
-        // --- 1. USERS SYNC ---
-        const qUsers = window.fs.query(window.fs.collection(window.db, USERS_COLLECTION));
-        const snapUsers = await window.fs.getDocs(qUsers);
-        if (snapUsers.empty) {
-            console.log("Initializing default users...");
-            for (const u of DEFAULT_USERS) {
-                await window.fs.setDoc(window.fs.doc(window.db, USERS_COLLECTION, u.empId), u);
-            }
-        } else {
-            console.log("Kiểm tra nâng cấp bảo mật mật khẩu...");
-            for (const docSnap of snapUsers.docs) {
-                const u = docSnap.data();
-                const targetDocId = docSnap.id;
-                if (u.password && u.password.length !== 64) {
-                    console.log(`Nâng cấp mật khẩu bảo mật cho tài khoản: ${u.empId || targetDocId}`);
-                    const hashedPwd = await window.hashPassword(u.password);
-                    await window.fs.setDoc(window.fs.doc(window.db, USERS_COLLECTION, targetDocId), {
-                        empId: u.empId || targetDocId,
-                        password: hashedPwd
-                    }, { merge: true });
-                }
-            }
-        }
-        window.fs.onSnapshot(qUsers, (snap) => {
-            users = [];
-            snap.forEach(doc => users.push({ id: doc.id, ...doc.data() }));
-            renderTable();
-            updateStats();
-        });
-
-        // --- 2. DEPARTMENTS SYNC ---
-        const qDepts = window.fs.query(window.fs.collection(window.db, DEPTS_COLLECTION), window.fs.orderBy("name"));
-        const snapDepts = await window.fs.getDocs(qDepts);
-        if (snapDepts.empty) {
-            console.log("Initializing default departments...");
-            for (const name of DEFAULT_DEPTS) {
-                await window.fs.addDoc(window.fs.collection(window.db, DEPTS_COLLECTION), { name, createdAt: new Date().toISOString() });
-            }
-        }
-        window.fs.onSnapshot(qDepts, (snap) => {
-            departments = [];
-            snap.forEach(doc => departments.push({ id: doc.id, ...doc.data() }));
-            renderDepts();
-            populateDeptDropdowns();
-        });
-
-        // --- 3. STATUSES SYNC ---
-        const qStatus = window.fs.query(window.fs.collection(window.db, STATUS_COLLECTION), window.fs.orderBy("order"));
-        const snapStatus = await window.fs.getDocs(qStatus);
-        if (snapStatus.empty) {
-            console.log("Initializing default statuses...");
-            for (const s of DEFAULT_STATUSES) {
-                await window.fs.addDoc(window.fs.collection(window.db, STATUS_COLLECTION), { ...s, createdAt: new Date().toISOString() });
-            }
-        }
-        window.fs.onSnapshot(qStatus, (snap) => {
-            orderStatuses = [];
-            snap.forEach(doc => orderStatuses.push({ id: doc.id, ...doc.data() }));
-            renderStatuses();
-        });
-
-        // --- 4. CATEGORIES SYNC ---
-        const categoryRef = window.fs.collection(window.db, CATEGORY_COLLECTION);
-        const qCategory = window.fs.query(categoryRef, window.fs.orderBy("name"));
-        
-        const snapCategory = await window.fs.getDocs(qCategory);
-        
-        if (snapCategory.empty) {
-            console.log("Initializing default categories...");
-            for (const name of DEFAULT_CATEGORIES) {
-                await window.fs.addDoc(categoryRef, { name, createdAt: new Date().toISOString() });
-            }
-        }
-
-        window.fs.onSnapshot(qCategory, (snap) => {
-            orderCategories = [];
-            snap.forEach(doc => orderCategories.push({ id: doc.id, ...doc.data() }));
-            if (typeof renderCategories === 'function') renderCategories();
-        });
-
-        // --- 5. ROLES SYNC ---
-        const qRoles = window.fs.query(window.fs.collection(window.db, ROLES_COLLECTION));
-        const snapRoles = await window.fs.getDocs(qRoles);
-        if (snapRoles.empty) {
-            console.log("Initializing default roles...");
-            for (const r of DEFAULT_ROLES) {
-                await window.fs.setDoc(window.fs.doc(window.db, ROLES_COLLECTION, r.slug), r);
-            }
-        }
-        window.fs.onSnapshot(qRoles, (snap) => {
-            systemRoles = [];
-            snap.forEach(doc => systemRoles.push({ id: doc.id, ...doc.data() }));
-            renderRoles();
-            updateRoleOptions();
-        });
-
         // --- 6. ACTIVITIES SYNC (Limit to 200) ---
         const qActivities = window.fs.query(
             window.fs.collection(window.db, "activities"), 
@@ -1909,6 +1813,110 @@
 
         // --- 8. INTEGRATIONS SETTINGS ---
         loadIntegrationSettings();
+
+        // Khởi tạo song song các collection (thay vì chờ tuần tự từng cái)
+        const initUsersSync = async () => {
+            // --- 1. USERS SYNC ---
+            const qUsers = window.fs.query(window.fs.collection(window.db, USERS_COLLECTION));
+            const snapUsers = await window.fs.getDocs(qUsers);
+            if (snapUsers.empty) {
+                console.log("Initializing default users...");
+                for (const u of DEFAULT_USERS) {
+                    await window.fs.setDoc(window.fs.doc(window.db, USERS_COLLECTION, u.empId), u);
+                }
+            } else {
+                console.log("Kiểm tra nâng cấp bảo mật mật khẩu...");
+                for (const docSnap of snapUsers.docs) {
+                    const u = docSnap.data();
+                    const targetDocId = docSnap.id;
+                    if (u.password && u.password.length !== 64) {
+                        console.log(`Nâng cấp mật khẩu bảo mật cho tài khoản: ${u.empId || targetDocId}`);
+                        const hashedPwd = await window.hashPassword(u.password);
+                        await window.fs.setDoc(window.fs.doc(window.db, USERS_COLLECTION, targetDocId), {
+                            empId: u.empId || targetDocId,
+                            password: hashedPwd
+                        }, { merge: true });
+                    }
+                }
+            }
+            window.fs.onSnapshot(qUsers, (snap) => {
+                users = [];
+                snap.forEach(doc => users.push({ id: doc.id, ...doc.data() }));
+                renderTable();
+                updateStats();
+            });
+        };
+        const initDeptsSync = async () => {
+            // --- 2. DEPARTMENTS SYNC ---
+            const qDepts = window.fs.query(window.fs.collection(window.db, DEPTS_COLLECTION), window.fs.orderBy("name"));
+            const snapDepts = await window.fs.getDocs(qDepts);
+            if (snapDepts.empty) {
+                console.log("Initializing default departments...");
+                for (const name of DEFAULT_DEPTS) {
+                    await window.fs.addDoc(window.fs.collection(window.db, DEPTS_COLLECTION), { name, createdAt: new Date().toISOString() });
+                }
+            }
+            window.fs.onSnapshot(qDepts, (snap) => {
+                departments = [];
+                snap.forEach(doc => departments.push({ id: doc.id, ...doc.data() }));
+                renderDepts();
+                populateDeptDropdowns();
+            });
+        };
+        const initStatusesSync = async () => {
+            // --- 3. STATUSES SYNC ---
+            const qStatus = window.fs.query(window.fs.collection(window.db, STATUS_COLLECTION), window.fs.orderBy("order"));
+            const snapStatus = await window.fs.getDocs(qStatus);
+            if (snapStatus.empty) {
+                console.log("Initializing default statuses...");
+                for (const s of DEFAULT_STATUSES) {
+                    await window.fs.addDoc(window.fs.collection(window.db, STATUS_COLLECTION), { ...s, createdAt: new Date().toISOString() });
+                }
+            }
+            window.fs.onSnapshot(qStatus, (snap) => {
+                orderStatuses = [];
+                snap.forEach(doc => orderStatuses.push({ id: doc.id, ...doc.data() }));
+                renderStatuses();
+            });
+        };
+        const initCategoriesSync = async () => {
+            // --- 4. CATEGORIES SYNC ---
+            const categoryRef = window.fs.collection(window.db, CATEGORY_COLLECTION);
+            const qCategory = window.fs.query(categoryRef, window.fs.orderBy("name"));
+        
+            const snapCategory = await window.fs.getDocs(qCategory);
+        
+            if (snapCategory.empty) {
+                console.log("Initializing default categories...");
+                for (const name of DEFAULT_CATEGORIES) {
+                    await window.fs.addDoc(categoryRef, { name, createdAt: new Date().toISOString() });
+                }
+            }
+
+            window.fs.onSnapshot(qCategory, (snap) => {
+                orderCategories = [];
+                snap.forEach(doc => orderCategories.push({ id: doc.id, ...doc.data() }));
+                if (typeof renderCategories === 'function') renderCategories();
+            });
+        };
+        const initRolesSync = async () => {
+            // --- 5. ROLES SYNC ---
+            const qRoles = window.fs.query(window.fs.collection(window.db, ROLES_COLLECTION));
+            const snapRoles = await window.fs.getDocs(qRoles);
+            if (snapRoles.empty) {
+                console.log("Initializing default roles...");
+                for (const r of DEFAULT_ROLES) {
+                    await window.fs.setDoc(window.fs.doc(window.db, ROLES_COLLECTION, r.slug), r);
+                }
+            }
+            window.fs.onSnapshot(qRoles, (snap) => {
+                systemRoles = [];
+                snap.forEach(doc => systemRoles.push({ id: doc.id, ...doc.data() }));
+                renderRoles();
+                updateRoleOptions();
+            });
+        };
+        await Promise.all([initUsersSync(), initDeptsSync(), initStatusesSync(), initCategoriesSync(), initRolesSync()]);
     }
 
     // =============================================
@@ -2503,13 +2511,19 @@
             window.renderActivitiesTable();
         }
         if (tabId === 'orderwindow') {
-            await populateCategoryCheckboxes();
-            await populateUserDropdown();
-            await loadOrderWindowConfig();
-            await loadOrderWindowSessions();
+            const owStale = !_owLastLoadedAt || (Date.now() - _owLastLoadedAt > ADMIN_TAB_CACHE_MS);
+            if (owStale) {
+                _owLastLoadedAt = Date.now();
+                await Promise.all([populateCategoryCheckboxes(), populateUserDropdown()]);
+                await Promise.all([loadOrderWindowConfig(), loadOrderWindowSessions()]);
+            } else {
+                // Dữ liệu còn mới: hiện ngay, chỉ làm mới danh sách phiên ở nền
+                loadOrderWindowSessions();
+            }
         }
         if (tabId === 'integrations') {
-            await loadIntegrationSettings();
+            const intStale = !_intLastLoadedAt || (Date.now() - _intLastLoadedAt > ADMIN_TAB_CACHE_MS);
+            if (intStale) await loadIntegrationSettings();
         }
     }
 
@@ -2917,6 +2931,7 @@
     // =============================================
     window.loadIntegrationSettings = async function() {
         if (!window.db) return;
+        _intLastLoadedAt = Date.now();
         try {
             const snap = await window.fs.getDoc(window.fs.doc(window.db, 'settings', 'integrations'));
             if (!snap.exists()) return;
@@ -2954,6 +2969,7 @@
                 updatedBy: localStorage.getItem('nevo_user') || 'Admin'
             };
             await window.fs.setDoc(window.fs.doc(window.db, 'settings', 'integrations'), payload, { merge: true });
+            _intLastLoadedAt = Date.now();
             showToast('Đã lưu cấu hình Webhook thành công!');
             window.logActivity('update', 'Cập nhật Webhook', `Enabled=${payload.enabled}, Sự kiện=${enabledEvents.join(', ')}`);
         } catch (err) {
@@ -3150,17 +3166,24 @@
             snap.forEach(d => owSessions.push({ id: d.id, ...d.data() }));
 
             const now = new Date();
+            const expiredIds = [];
             for (const s of owSessions) {
                 if (s.status === 'active' && s.endTime) {
                     const end = s.endTime.toDate ? s.endTime.toDate() : new Date(s.endTime);
                     if (end <= now) {
-                        await window.fs.updateDoc(window.fs.doc(window.db, OW_SESSIONS_COLLECTION, s.id), { status: 'expired' });
                         s.status = 'expired';
+                        expiredIds.push(s.id);
                     }
                 }
             }
+            // Hiển thị ngay, cập nhật trạng thái hết hạn lên Firestore ở nền
             renderSessionTable();
             updateOwStatus();
+            if (expiredIds.length > 0) {
+                Promise.all(expiredIds.map(id =>
+                    window.fs.updateDoc(window.fs.doc(window.db, OW_SESSIONS_COLLECTION, id), { status: 'expired' }).catch(e => console.warn('Expire session error:', e))
+                ));
+            }
         } catch (e) { console.error('Load sessions error:', e); }
     }
 
@@ -3333,16 +3356,28 @@
 
     async function populateUserDropdown() {
         const select = document.getElementById('owManualTarget');
-        if (!select || !window.db) return;
+        if (!select) return;
+        const renderOptions = (list) => {
+            let html = '<option value="all">Tất cả người dùng</option>';
+            list.forEach(u => {
+                if (u.status === 'active') {
+                    html += `<option value="${escHtml(u.empId || u.id)}">${escHtml(u.name || u.empId || u.id)} (${escHtml(u.role || 'user')})</option>`;
+                }
+            });
+            select.innerHTML = html;
+        };
+        // Ưu tiên dữ liệu người dùng đã đồng bộ realtime trong bộ nhớ
+        if (Array.isArray(users) && users.length > 0) {
+            renderOptions(users);
+            return;
+        }
+        if (!window.db) return;
         select.innerHTML = '<option value="all">Tất cả người dùng</option>';
         try {
             const snap = await window.fs.getDocs(window.fs.collection(window.db, 'users'));
-            snap.forEach(d => {
-                const u = d.data();
-                if (u.status === 'active') {
-                    select.innerHTML += `<option value="${escHtml(u.empId || d.id)}">${escHtml(u.name || u.empId || d.id)} (${escHtml(u.role || 'user')})</option>`;
-                }
-            });
+            const list = [];
+            snap.forEach(d => list.push({ id: d.id, ...d.data() }));
+            renderOptions(list);
         } catch (e) { console.error('Populate users error:', e); }
     }
 
@@ -3394,48 +3429,43 @@
     });
 
     async function populateCategoryCheckboxes() {
-        if (!window.db) return;
-        try {
-            const snap = await window.fs.getDocs(window.fs.query(window.fs.collection(window.db, 'order_categories'), window.fs.orderBy('name')));
-            const cats = [];
-            snap.forEach(d => { const data = d.data(); if (data.name) cats.push(data.name); });
+        let cats = [];
+        // Ưu tiên danh sách thể loại đã đồng bộ realtime trong bộ nhớ
+        if (Array.isArray(orderCategories) && orderCategories.length > 0) {
+            cats = orderCategories.map(c => c.name).filter(Boolean);
+        } else {
+            if (!window.db) return;
+            try {
+                const snap = await window.fs.getDocs(window.fs.query(window.fs.collection(window.db, 'order_categories'), window.fs.orderBy('name')));
+                snap.forEach(d => { const data = d.data(); if (data.name) cats.push(data.name); });
+            } catch (e) { console.error('Populate categories error:', e); return; }
+        }
 
-            // Auto card
-            const autoList = document.getElementById('owAutoCategoryList');
-            if (autoList) {
-                const allLabel = autoList.querySelector('label');
-                autoList.innerHTML = '';
-                if (allLabel) autoList.appendChild(allLabel);
-                cats.forEach(name => {
-                    autoList.innerHTML += `<label class="flex items-center gap-2 cursor-pointer hover:bg-white rounded-lg px-2 py-1 transition-colors">
-                        <input type="checkbox" value="${escHtml(name)}" class="ow-auto-cat accent-teal-600 w-4 h-4 rounded">
-                        <span class="text-xs font-medium text-slate-700">${escHtml(name)}</span>
-                    </label>`;
-                });
-            }
-
-            // Manual card
-            const manualList = document.getElementById('owManualCategoryList');
-            if (manualList) {
-                const allLabel = manualList.querySelector('label');
-                manualList.innerHTML = '';
-                if (allLabel) manualList.appendChild(allLabel);
-                cats.forEach(name => {
-                    manualList.innerHTML += `<label class="flex items-center gap-2 cursor-pointer hover:bg-white rounded-lg px-2 py-1 transition-colors">
-                        <input type="checkbox" value="${escHtml(name)}" class="ow-manual-cat accent-amber-600 w-4 h-4 rounded">
-                        <span class="text-xs font-medium text-slate-700">${escHtml(name)}</span>
-                    </label>`;
-                });
-            }
-        } catch (e) { console.error('Populate categories error:', e); }
+        const fillList = (listId, cssClass, accent) => {
+            const list = document.getElementById(listId);
+            if (!list) return;
+            const allLabel = list.querySelector('label');
+            let html = '';
+            cats.forEach(name => {
+                html += `<label class="flex items-center gap-2 cursor-pointer hover:bg-white rounded-lg px-2 py-1 transition-colors">
+                    <input type="checkbox" value="${escHtml(name)}" class="${cssClass} ${accent} w-4 h-4 rounded">
+                    <span class="text-xs font-medium text-slate-700">${escHtml(name)}</span>
+                </label>`;
+            });
+            list.innerHTML = '';
+            if (allLabel) list.appendChild(allLabel);
+            list.insertAdjacentHTML('beforeend', html);
+        };
+        fillList('owAutoCategoryList', 'ow-auto-cat', 'accent-teal-600');
+        fillList('owManualCategoryList', 'ow-manual-cat', 'accent-amber-600');
     }
 
     // Init: load categories then config
     setTimeout(async () => {
-        await populateCategoryCheckboxes();
-        await populateUserDropdown();
-        await loadOrderWindowConfig();
-        await loadOrderWindowSessions();
+        if (_owLastLoadedAt) return; // Tab "Lịch mở đơn" đã tải rồi, không truy vấn lại
+        _owLastLoadedAt = Date.now();
+        await Promise.all([populateCategoryCheckboxes(), populateUserDropdown()]);
+        await Promise.all([loadOrderWindowConfig(), loadOrderWindowSessions()]);
     }, 2500);
 </script>
 </body>

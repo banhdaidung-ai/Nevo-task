@@ -35,7 +35,7 @@
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&family=Inter:wght@300..700&display=swap" as="style">
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" as="style">
     <!-- Local CSS (critical, loads first) -->
-    <link rel="stylesheet" href="index.css?v=20261130-3">
+    <link rel="stylesheet" href="index.css?v=20261201-2">
     <!-- Tailwind CSS (render-blocking, required for layout) -->
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <!-- Non-critical JS: defer to load AFTER HTML parsing -->
@@ -80,19 +80,21 @@
         ::-webkit-scrollbar-thumb { background: #dae2fd; border-radius: 10px; }
         ::-webkit-scrollbar-thumb:hover { background: #bec6e0; }
         
-        /* Page transitions */
-        .page { 
-            display: none; 
-            opacity: 0;
-            transform: translateY(12px);
-            transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1), transform 0.4s cubic-bezier(0.4, 0, 0.2, 1); 
+        /* Page transitions: instant switch with ultra-light compositor fade */
+        .page {
+            display: none;
         }
-        .page.active { 
-            display: block; 
+        .page.active {
+            display: block;
         }
-        .page.visible {
-            opacity: 1;
-            transform: translateY(0);
+        @media (prefers-reduced-motion: no-preference) {
+            .page.active.visible {
+                animation: pageFadeFast 0.12s ease-out both;
+            }
+        }
+        @keyframes pageFadeFast {
+            from { opacity: 0.72; }
+            to { opacity: 1; }
         }
 
         /* Animations */
@@ -112,13 +114,14 @@
             0% { background-position: -200% 0; }
             100% { background-position: 200% 0; }
         }
-        .animate-fade-in-up { animation: fadeInUp 0.6s ease-out both; }
-        .animate-slide-in-right { animation: slideInRight 0.5s ease-out both; }
+        .animate-fade-in-up { animation: none; }
+        @media (prefers-reduced-motion: no-preference) {
+            .animate-fade-in-up { animation: fadeInUp 0.18s ease-out both; }
+            .page .animate-fade-in-up { animation: none; }
+        }
+        .animate-slide-in-right { animation: slideInRight 0.25s ease-out both; }
         .animate-pulse-glow { animation: pulseGlow 2s infinite; }
-        .delay-100 { animation-delay: 0.1s; }
-        .delay-200 { animation-delay: 0.2s; }
-        .delay-300 { animation-delay: 0.3s; }
-        .delay-400 { animation-delay: 0.4s; }
+        .delay-100, .delay-200, .delay-300, .delay-400 { animation-delay: 0s; }
 
         /* Toast notification */
         .toast {
@@ -4088,11 +4091,11 @@
     };
 </script>
 <script type="module" src="security-utils.js?v=20261201-1"></script>
-<script type="module" src="main.js?v=20261120-2"></script>
-<script type="module" src="orders-manager.js?v=20261201-1"></script>
-<script type="module" src="schedule-manager.js?v=20261130-3"></script>
-<script type="module" src="notifications-palette.js?v=20261120-2"></script>
-<script type="module" src="collaboration-kanban.js?v=20261201-1"></script>
+<script type="module" src="main.js?v=20261201-2"></script>
+<script type="module" src="orders-manager.js?v=20261201-2"></script>
+<script type="module" src="schedule-manager.js?v=20261201-2"></script>
+<script type="module" src="notifications-palette.js?v=20261201-2"></script>
+<script type="module" src="collaboration-kanban.js?v=20261201-2"></script>
 
 <!-- ====== JAVASCRIPT ====== -->
 <script>
@@ -4429,7 +4432,7 @@
     window.jumpToOrder = function(orderId) {
         if (!orderId) return;
         if (window.navigateTo) window.navigateTo('orders');
-        setTimeout(() => {
+        requestAnimationFrame(() => {
             if (window.currentOrdersView && window.currentOrdersView !== 'table' && typeof window.switchOrdersView === 'function') {
                 window.switchOrdersView('table');
             }
@@ -4468,7 +4471,7 @@
                     window.openEditModal(targetOrder.id);
                 }
             }
-        }, 320);
+        });
     };
 
     function getStatusColor(status) {
@@ -6342,6 +6345,7 @@
         const canEdit = checkPermission('planning_edit');
         const canDelete = checkPermission('planning_delete');
         tbody.innerHTML = '';
+        const frag = document.createDocumentFragment();
 
         const monthFilter = document.getElementById('planningMonthFilter');
         if (!monthFilter || !monthFilter.value) return;
@@ -6367,7 +6371,7 @@
             const groupTr = document.createElement('tr');
             groupTr.className = "bg-slate-50/80";
             groupTr.innerHTML = `<td colspan="${10 + daysInMonth}" class="py-2.5 px-6 text-[10px] font-bold text-rose-600 uppercase tracking-widest border-b border-slate-200/60 shadow-sm">${esc(deptName)}</td>`;
-            tbody.appendChild(groupTr);
+            frag.appendChild(groupTr);
 
             let deptBudgetTotal = 0;
             let deptGrandTotal = 0;
@@ -6453,7 +6457,7 @@
                         </button>` : ''}
                     </td>
                 `;
-                tbody.appendChild(tr);
+                frag.appendChild(tr);
             });
 
             // Subtotal Row for Department
@@ -6473,14 +6477,21 @@
                 ${subtotalDaysHtml}
                 <td class="bg-white border-b border-slate-100"></td>
             `;
-            tbody.appendChild(subtotalTr);
+            frag.appendChild(subtotalTr);
         });
+        tbody.appendChild(frag);
         window.calculateDailyTotals();
         
-        // Initial auto-resize for all textareas
-        setTimeout(() => {
-            tbody.querySelectorAll('textarea').forEach(tx => window.autoResizeTextarea(tx));
-        }, 50);
+        // Initial auto-resize for all textareas (gộp đọc/ghi layout trong 1 frame, tránh layout thrashing)
+        requestAnimationFrame(() => {
+            const textareas = Array.from(tbody.querySelectorAll('textarea')).filter(tx => tx.value && tx.value.length > 0);
+            if (!textareas.length) return;
+            textareas.forEach(tx => { tx.style.height = 'auto'; });
+            const heights = textareas.map(tx => tx.scrollHeight);
+            textareas.forEach((tx, idx) => {
+                if (heights[idx] > 0) tx.style.height = heights[idx] + 'px';
+            });
+        });
     };
 
     window.updateRowData = function(rowId, day, value) {

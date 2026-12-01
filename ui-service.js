@@ -5,8 +5,6 @@
 
 import "./security-utils.js";
 
-let navTransitionTimer = null;
-let hidePreviousTimer = null;
 let toastHideTimer = null;
 
 /**
@@ -117,58 +115,48 @@ export function navigateTo(pageId, eventObj) {
         return;
     }
 
-    // Cancel any pending rapid-click navigation timers to prevent multiple active pages
-    if (navTransitionTimer) clearTimeout(navTransitionTimer);
-    if (hidePreviousTimer) clearTimeout(hidePreviousTimer);
+    // Chuyển trang tức thì (không timer, không ép reflow)
+    document.querySelectorAll('.page').forEach(el => {
+        if (el !== newEl) el.classList.remove('active', 'visible');
+    });
+    newEl.classList.add('active', 'visible');
 
-    const otherPages = activePages.filter(el => el !== newEl);
-    otherPages.forEach(el => el.classList.remove('visible'));
-
-    if (otherPages.length > 0) {
-        hidePreviousTimer = setTimeout(() => {
-            document.querySelectorAll('.page').forEach(el => {
-                if (el !== newEl) el.classList.remove('active', 'visible');
-            });
-        }, 220);
+    if ((window.scrollY || 0) > 0) {
+        window.scrollTo?.(0, 0);
     }
 
-    navTransitionTimer = setTimeout(() => {
-        document.querySelectorAll('.page').forEach(el => {
-            if (el !== newEl) el.classList.remove('active', 'visible');
-        });
-
-        newEl.classList.add('active');
-        void newEl.offsetWidth;
-        newEl.classList.add('visible');
-
-        window.scrollTo?.({ top: 0, behavior: 'smooth' });
-
-        // Trigger page-specific renders safely so a render issue never blocks navigation
-        try {
-            if (resolvedPageId === 'dashboard' && window.renderDashboardTable) window.renderDashboardTable();
-            if (resolvedPageId === 'orders') {
-                if (window.currentOrdersView === 'weekly' && window.renderWeeklyBoard) {
-                    window.renderWeeklyBoard();
-                } else if (window.currentOrdersView === 'kanban' && window.renderKanbanBoard) {
-                    window.renderKanbanBoard();
-                } else if (window.renderOrdersTable) {
-                    window.renderOrdersTable();
-                }
+    // Trigger page-specific renders safely so a render issue never blocks navigation
+    try {
+        if (resolvedPageId === 'dashboard' && window.renderDashboardTable) window.renderDashboardTable();
+        if (resolvedPageId === 'orders') {
+            if (window.currentOrdersView === 'weekly' && window.renderWeeklyBoard) {
+                window.renderWeeklyBoard();
+            } else if (window.currentOrdersView === 'kanban' && window.renderKanbanBoard) {
+                if (window.computeFilteredOrders) window.computeFilteredOrders();
+                window.renderKanbanBoard();
+            } else if (window.renderOrdersTable) {
+                window.renderOrdersTable();
             }
-            if (resolvedPageId === 'reports' && window.renderReports) window.renderReports();
-            if (resolvedPageId === 'planning') {
-                if (window.renderPlanningTable) window.renderPlanningTable();
-                if (window.renderPlanningReport) window.renderPlanningReport();
-            }
-            if (resolvedPageId === 'budgetReport') {
-                if (window.switchBudgetTab) window.switchBudgetTab(window.currentBudgetTab || 'production');
-                else if (window.renderBudgetReport) window.renderBudgetReport();
-            }
-            if (resolvedPageId === 'detailed-report' && window.renderDetailedReport) window.renderDetailedReport();
-            if (resolvedPageId === 'profile' && window.updateProfilePage) window.updateProfilePage();
-        } catch (err) {
-            console.error('[Nav render error]', resolvedPageId, err);
         }
+        if (resolvedPageId === 'reports' && window.renderReports) window.renderReports();
+        if (resolvedPageId === 'planning') {
+            const reportTab = document.getElementById('planningReportTab');
+            const isReportVisible = reportTab && !reportTab.classList.contains('hidden');
+            if (isReportVisible) {
+                if (window.renderPlanningReport) window.renderPlanningReport();
+            } else if (window.renderPlanningTable) {
+                window.renderPlanningTable();
+            }
+        }
+        if (resolvedPageId === 'budgetReport') {
+            if (window.switchBudgetTab) window.switchBudgetTab(window.currentBudgetTab || 'production');
+            else if (window.renderBudgetReport) window.renderBudgetReport();
+        }
+        if (resolvedPageId === 'detailed-report' && window.renderDetailedReport) window.renderDetailedReport();
+        if (resolvedPageId === 'profile' && window.updateProfilePage) window.updateProfilePage();
+    } catch (err) {
+        console.error('[Nav render error]', resolvedPageId, err);
+    }
 
         if (resolvedPageId === 'create-order') {
             if (window.updateOrderCategoryDropdown) window.updateOrderCategoryDropdown();
@@ -223,7 +211,6 @@ export function navigateTo(pageId, eventObj) {
                 deptEl.classList.toggle('pointer-events-none', !canChangeDept);
             }
         }
-    }, otherPages.length > 0 ? 180 : 0);
 }
 
 function updateActiveNavLinks(pageId) {

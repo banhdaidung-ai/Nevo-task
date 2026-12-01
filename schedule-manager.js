@@ -1615,11 +1615,18 @@ function renderDeptPerformance() {
 
 // ===== MAIN PAGE RENDER =====
 
+let _secondaryReportsRaf = null;
+
 export function renderReports() {
     refreshScheduleFilters();
     switchScheduleView(state.currentView);
-    renderSummaryAndMemberMeasurement();
-    renderDeptPerformance();
+    // Các khối thống kê KPI phía dưới màn hình: dời sang frame kế tiếp để lịch chính hiện ngay khi click
+    if (_secondaryReportsRaf) cancelAnimationFrame(_secondaryReportsRaf);
+    _secondaryReportsRaf = requestAnimationFrame(() => {
+        _secondaryReportsRaf = null;
+        renderSummaryAndMemberMeasurement();
+        renderDeptPerformance();
+    });
 }
 
 // ===== NATIVE DIALOGS & CRUD OPERATIONS =====

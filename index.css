@@ -251,19 +251,21 @@ html.dark .form-input:focus {
   box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
 }
 
-/* Page transitions */
-.page { 
-    display: none; 
-    opacity: 0;
-    transform: translateY(12px);
-    transition: opacity 0.4s cubic-bezier(0.4, 0, 0.2, 1), transform 0.4s cubic-bezier(0.4, 0, 0.2, 1); 
+/* Page transitions: instant switch with ultra-light compositor fade */
+.page {
+    display: none;
 }
-.page.active { 
-    display: block; 
+.page.active {
+    display: block;
 }
-.page.visible {
-    opacity: 1;
-    transform: translateY(0);
+@media (prefers-reduced-motion: no-preference) {
+    .page.active.visible {
+        animation: pageFadeFast 0.12s ease-out both;
+    }
+}
+@keyframes pageFadeFast {
+    from { opacity: 0.72; }
+    to { opacity: 1; }
 }
 
 /* Toast notification */
@@ -699,6 +701,7 @@ html.dark .date-range-menu {
   align-items: stretch;
 }
 .kanban-column {
+  contain: layout style;
   display: flex;
   flex-direction: column;
   background: #f8fafc;
