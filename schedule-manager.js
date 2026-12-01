@@ -91,6 +91,10 @@ const state = {
     currentView: "week",
     anchorDate: new Date(),
     myTasksOnly: false,
+    density: (() => { try { return localStorage.getItem("nevo_schedule_density") === "comfortable" ? "comfortable" : "compact"; } catch (_) { return "compact"; } })(),
+    collapsedMembers: new Set(),
+    mobileWeekDay: null, // null: tự chọn hôm nay / ngày có việc; "all": Cả tuần
+    mobileMonthDay: null, // YYYY-MM-DD đang chọn ở Lịch Tháng (mobile)
     charts: { workload: null, daily: null },
     unsubTasks: null,
     dialogsInitialized: false,
@@ -817,6 +821,8 @@ export function switchScheduleView(view) {
 }
 
 export function navigateSchedulePeriod(delta) {
+    if (state.mobileWeekDay !== "all") state.mobileWeekDay = null;
+    state.mobileMonthDay = null;
     if (delta === 0) {
         state.anchorDate = new Date();
     } else if (state.currentView === "week") {
@@ -828,20 +834,198 @@ export function navigateSchedulePeriod(delta) {
 }
 
 export function changeWeek(delta) {
+    if (state.mobileWeekDay !== "all") state.mobileWeekDay = null;
     state.anchorDate = new Date(state.anchorDate.getFullYear(), state.anchorDate.getMonth(), state.anchorDate.getDate() + delta * 7);
     renderReports();
 }
 
 export function changeMonth(delta) {
+    state.mobileMonthDay = null;
     state.anchorDate = new Date(state.anchorDate.getFullYear(), state.anchorDate.getMonth() + delta, 1);
     renderReports();
 }
 
+// ===== UI HELPERS: mật độ hiển thị, thu gọn thành viên, chọn ngày trên mobile =====
+
+const DESKTOP_MQ = "(min-width: 768px)";
+
+function isDesktopViewport() {
+    return window.matchMedia(DESKTOP_MQ).matches;
+}
+
+/** Đồng bộ chiều cao thanh điều hướng để hàng tiêu đề ngày bám dính ngay bên dưới. */
+function syncTopNavHeightVar() {
+    const nav = document.getElementById("topNav");
+    if (!nav) return;
+    document.documentElement.style.setProperty("--topnav-height", `${nav.offsetHeight}px`);
+}
+
+function updateDensityButtonsUI() {
+    const compact = state.density === "compact";
+    const onCls = ["bg-primary", "text-white", "shadow-sm"];
+    const offCls = ["text-slate-500", "hover:bg-slate-50"];
+    [["btnScheduleDensityCompact", compact], ["btnScheduleDensityDetail", !compact]].forEach(([id, active]) => {
+        const btn = document.getElementById(id);
+        if (!btn) return;
+        onCls.forEach(c => btn.classList.toggle(c, active));
+        offCls.forEach(c => btn.classList.toggle(c, !active));
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+    });
+}
+
+export function setScheduleDensity(mode) {
+    state.density = mode === "comfortable" ? "comfortable" : "compact";
+    try { localStorage.setItem("nevo_schedule_density", state.density); } catch (_) { /* bỏ qua khi bị chặn storage */ }
+    updateDensityButtonsUI();
+    if (state.currentView === "week") renderWeeklySchedule();
+}
+
+export function toggleScheduleMemberCollapse(memberName) {
+    if (state.collapsedMembers.has(memberName)) state.collapsedMembers.delete(memberName);
+    else state.collapsedMembers.add(memberName);
+    renderWeeklySchedule();
+}
+
+export function selectMobileWeekDay(value) {
+    state.mobileWeekDay = value || null;
+    renderWeeklySchedule();
+}
+
+export function selectMobileMonthDay(ymd) {
+    state.mobileMonthDay = ymd || null;
+    renderMonthlyCalendar();
+}
+
+/** Hiện số bộ lọc đang bật trên nút "Lọc" (mobile). */
+function updateMobileFilterBadge() {
+    const ids = ["scheduleDeptFilter", "scheduleUserFilter", "scheduleCategoryFilter", "scheduleStatusFilter", "scheduleSourceFilter"];
+    const count = ids.filter(id => (document.getElementById(id)?.value || "all") !== "all").length;
+    const badge = document.getElementById("mobileScheduleFilterCount");
+    if (!badge) return;
+    badge.textContent = String(count);
+    badge.classList.toggle("hidden", count === 0);
+    badge.classList.toggle("inline-flex", count > 0);
+}
+
+// ===== SHARED CARD BUILDERS (Lịch tuần / Lịch tháng mobile) =====
+
+/**
+ * Thẻ công việc dùng chung.
+ * opts: { compact, mobile, showAssignee }
+ *  - compact (chỉ desktop): thẻ gọn, nút hoàn thành dạng tick tròn.
+ *  - mobile / chi tiết: thẻ đầy đủ, nút "Hoàn thành" rõ ràng dễ chạm.
+ */
+function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
+    const mobile = Boolean(opts.mobile);
+    const compact = Boolean(opts.compact) && !mobile;
+    const overdue = isOverdue(t, todayYMD);
+    const style = getStatusBadgeStyle(t.status, overdue);
+    const editable = canEditTask(t);
+    const linkHref = safeUrl(t.resultLink);
+    const catStyle = CATEGORY_COLORS[t.category] || CATEGORY_COLORS["Khác"];
+    const isDone = t.status === "Hoàn thành";
+    const statusLabel = overdue ? "Quá hạn" : isDone ? "100%" : (t.status === "Đang làm" ? "Đang làm" : "Chưa làm");
+    const linkedCodeClean = String(t.linkedOrderCode || "").replace(/^#/, "").trim();
+    const idEsc = escapeHtml(t.id);
+    const descText = t.description && !String(t.description).startsWith("http") ? String(t.description) : "";
+    const tip = escapeHtml([t.title, descText].filter(Boolean).join(" — "));
+    const prioBadge = t.priority === "Cao" ? `<span class="text-[9px] font-black text-rose-600 dark:text-rose-400">● Cao</span>` : "";
+    const assigneePill = opts.showAssignee && t.assignee
+        ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 truncate max-w-[9rem]">${escapeHtml(t.assignee)}</span>`
+        : "";
+
+    const cycleable = editable && !isDone;
+    const statusBtn = `<button type="button" ${cycleable ? "" : "disabled"}
+            title="${cycleable ? "Đổi nhanh trạng thái (Chưa làm → Đang làm)" : "Trạng thái"}"
+            onclick="window.quickCycleTaskStatus('${idEsc}', event)"
+            class="inline-flex items-center gap-1 px-1.5 ${mobile ? "min-h-[28px]" : "py-0.5"} rounded-full text-[9px] font-black border border-current/20 ${cycleable ? "hover:scale-105 transition-transform" : "cursor-default"}">
+            <span class="w-1.5 h-1.5 rounded-full ${style.dot}"></span>${statusLabel}
+        </button>`;
+
+    const checkLabel = `${isDone ? "Mở lại công việc" : "Đánh dấu hoàn thành công việc"} ${escapeHtml(t.title)}`;
+    const inlineCheck = editable
+        ? `<button type="button" aria-pressed="${isDone ? "true" : "false"}" aria-label="${checkLabel}"
+                onclick="window.toggleTaskComplete('${idEsc}', event)" class="task-complete-check-inline">
+                <span class="material-symbols-outlined task-complete-icon text-[18px]" aria-hidden="true">${isDone ? "check_circle" : "radio_button_unchecked"}</span>
+            </button>`
+        : (isDone ? `<span class="inline-flex shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden="true"><span class="material-symbols-outlined task-complete-icon-filled text-[18px]">check_circle</span></span>` : "");
+
+    const fullBtn = editable
+        ? `<button type="button" aria-pressed="${isDone ? "true" : "false"}" aria-label="${checkLabel}"
+                onclick="window.toggleTaskComplete('${idEsc}', event)" class="task-complete-btn w-full justify-center mt-2">
+                <span class="material-symbols-outlined task-complete-icon text-[15px]" aria-hidden="true">${isDone ? "check_circle" : "radio_button_unchecked"}</span>
+                ${isDone ? "Đã hoàn thành" : "Hoàn thành"}
+            </button>`
+        : (isDone ? `<div class="mt-2 flex items-center justify-center gap-1 text-[10px] font-black text-emerald-700 dark:text-emerald-300"><span class="material-symbols-outlined task-complete-icon-filled text-[15px]" aria-hidden="true">check_circle</span>Đã hoàn thành</div>` : "");
+
+    const metaRow = `<div class="flex flex-wrap items-center gap-1 ${compact ? "mt-1" : ""}">
+            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold border ${catStyle.badge}">${escapeHtml(t.category)}</span>
+            ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event)" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100/90 text-rose-700 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-200">#${escapeHtml(linkedCodeClean)}</button>` : ""}
+            ${t.source === "Việc phát sinh" ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100/80 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Phát sinh</span>` : ""}
+            ${t.plannedQtyRaw ? `<span class="text-[9px] font-bold opacity-75">${escapeHtml(t.plannedQtyRaw)} ${escapeHtml(t.unit || "")}</span>` : ""}
+            ${t.plannedHours ? `<span class="text-[9px] font-bold opacity-75">· ${formatNum(t.plannedHours)}h</span>` : ""}
+            ${linkHref ? `<a href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Mở minh chứng" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline"><span class="material-symbols-outlined text-[13px]">link</span></a>` : ""}
+            ${t.blocker ? `<span title="Vướng mắc: ${escapeHtml(t.blocker)}" class="inline-flex items-center text-rose-600 dark:text-rose-400"><span class="material-symbols-outlined text-[13px]">warning</span></span>` : ""}
+        </div>`;
+
+    const headRow = `<div class="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 mb-1">
+            <span class="text-[9px] font-extrabold opacity-75 whitespace-nowrap">${escapeHtml(t.timeSlot || "Linh hoạt")}</span>
+            <div class="flex items-center gap-1 min-w-0">${assigneePill}${prioBadge}${statusBtn}</div>
+        </div>`;
+
+    if (compact) {
+        return `<div class="schedule-task-card shadow-sm hover:shadow-md transition-all cursor-pointer ${style.card}" title="${tip}"
+                onclick="window.openScheduleTaskModal('${idEsc}')">
+                ${headRow}
+                <div class="flex items-start gap-1">
+                    ${inlineCheck}
+                    <p class="text-[11px] font-bold leading-snug line-clamp-3 min-w-0 flex-1 ${isDone ? "line-through opacity-75" : ""}">${escapeHtml(t.title)}</p>
+                </div>
+                ${metaRow}
+            </div>`;
+    }
+
+    return `<div class="schedule-task-card is-comfortable shadow-sm hover:shadow-md transition-all cursor-pointer ${style.card}" title="${tip}"
+            onclick="window.openScheduleTaskModal('${idEsc}')">
+            ${headRow}
+            <p class="${mobile ? "text-xs" : "text-[11px] line-clamp-4"} font-bold leading-snug mb-1.5 ${isDone ? "line-through opacity-75" : ""}">${escapeHtml(t.title)}</p>
+            ${descText ? `<p class="text-[10.5px] opacity-75 line-clamp-2 mb-1.5">${escapeHtml(descText)}</p>` : ""}
+            ${metaRow}
+            ${fullBtn}
+        </div>`;
+}
+
+function buildWeeklyOrderCardHtml(o, ymd, memberName, canAddForMember, opts = {}) {
+    const isDone = o.status === "Hoàn thành";
+    return `<div class="mb-1.5 ${opts.compact ? "p-1.5" : "p-2"} rounded-xl border border-dashed ${isDone ? "border-emerald-300 bg-emerald-50/40 text-emerald-900 dark:bg-emerald-950/20 dark:text-emerald-200" : "border-rose-300 bg-rose-50/40 text-rose-900 dark:bg-rose-950/20 dark:text-rose-200"} cursor-pointer hover:shadow-sm transition-all"
+            onclick="window.jumpToOrder('${escapeHtml(o.id)}')">
+            <div class="flex items-center justify-between gap-1 text-[9px] font-black uppercase tracking-wider opacity-75">
+                <span>Đơn #${escapeHtml(o.code || "")}</span>
+                <span class="truncate">${escapeHtml(o.status || "")}</span>
+            </div>
+            ${opts.showAssignee && memberName ? `<p class="text-[9px] font-black opacity-80 truncate mt-0.5">${escapeHtml(memberName)}</p>` : ""}
+            <p class="text-[11px] font-semibold leading-snug line-clamp-2 mt-0.5">${escapeHtml(o.title || "")}</p>
+            ${canAddForMember && !isDone ? `<button type="button" onclick="window.openScheduleFromOrder('${escapeHtml(o.id)}', '${ymd}', '${escapeJsStr(memberName)}', event)"
+                class="mt-1.5 px-2 ${opts.mobile ? "py-1.5" : "py-0.5"} rounded-md bg-white/80 dark:bg-slate-800/80 border border-rose-200/70 dark:border-rose-700/60 text-[9px] font-black text-primary hover:bg-primary hover:text-white transition-colors">
+                + Lên lịch việc
+            </button>` : ""}
+        </div>`;
+}
+
 // ===== VIEW 1: WEEKLY MATRIX SCHEDULE =====
+
+/** Danh sách việc + đơn của một thành viên trong một ngày (đã loại đơn trùng với việc). */
+function getMemberDayItems(member, ymd, ctx) {
+    const dayTasks = ctx.filteredTasks.filter(t => t.date === ymd && t.assignee === member.name);
+    const dayOrders = (ctx.ordersByDay[ymd] || [])
+        .filter(o => getOrderAssignees(o).includes(member.name) && !isOrderLinkedInDay(o, dayTasks));
+    return { dayTasks, dayOrders };
+}
 
 export function renderWeeklySchedule() {
     const headEl = document.getElementById("weeklyScheduleHead");
     const bodyEl = document.getElementById("weeklyScheduleBody");
+    const mobileEl = document.getElementById("weeklyMobileView");
     if (!headEl || !bodyEl) return;
 
     const weekDates = getWeekDates(state.anchorDate);
@@ -852,21 +1036,6 @@ export function renderWeeklySchedule() {
     const canManage = canManageAll();
     const me = getCurrentUser();
     const filteredTasks = getFilteredTasks();
-
-    const dayLabels = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"];
-    let headHtml = `<tr class="bg-white dark:bg-slate-900">
-        <th scope="col" class="py-4 px-5 text-[11px] font-black text-slate-400 uppercase tracking-[0.16em] border-b border-slate-100 dark:border-slate-800 min-w-[230px] sticky left-0 z-30 bg-white dark:bg-slate-900 shadow-[4px_0_12px_-6px_rgba(0,0,0,0.08)]">Thành viên</th>`;
-
-    weekDates.forEach((d, idx) => {
-        const ymd = weekYmds[idx];
-        const isToday = ymd === todayYMD;
-        headHtml += `<th scope="col" class="py-4 px-3 text-center border-b border-slate-100 dark:border-slate-800 min-w-[165px] ${isToday ? "bg-rose-50/70 dark:bg-rose-950/30 text-rose-600 dark:text-rose-400" : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"}">
-            <div class="text-xs font-black tracking-tight">${dayLabels[idx]}${isToday ? " · Nay" : ""}</div>
-            <div class="text-[10px] font-bold opacity-55 mt-0.5">${d.getDate()}/${d.getMonth() + 1}</div>
-        </th>`;
-    });
-    headHtml += `</tr>`;
-    headEl.innerHTML = headHtml;
 
     // Determine member rows to display
     const memberSet = new Map();
@@ -904,131 +1073,147 @@ export function renderWeeklySchedule() {
         return a.name.localeCompare(b.name, "vi");
     });
 
-    if (members.length === 0) {
-        bodyEl.innerHTML = `<tr><td colspan="8" class="py-24 text-center text-slate-400">
+    const desktop = isDesktopViewport();
+    const emptyHtml = `<div class="py-16 text-center text-slate-400">
             <span class="material-symbols-outlined text-5xl opacity-40 block mb-2">event_busy</span>
-            <p class="text-xs font-bold uppercase tracking-widest">Không có thành viên hoặc công việc phù hợp bộ lọc</p>
-        </td></tr>`;
+            <p class="text-xs font-bold uppercase tracking-widest px-4">Không có thành viên hoặc công việc phù hợp bộ lọc</p>
+        </div>`;
+
+    if (members.length === 0) {
+        if (desktop) {
+            headEl.innerHTML = "";
+            bodyEl.innerHTML = `<tr><td colspan="8">${emptyHtml}</td></tr>`;
+        } else if (mobileEl) {
+            mobileEl.innerHTML = emptyHtml;
+        }
         return;
     }
+
+    const ordersByDay = {};
+    weekYmds.forEach(ymd => { ordersByDay[ymd] = getFilteredOrdersForDate(ymd); });
+
+    const ctx = {
+        weekDates, weekYmds, todayYMD, f, canAdd, canManage, me, filteredTasks, members, ordersByDay,
+        compact: state.density === "compact",
+        defaultAssignee: f.user !== "all" ? f.user : canonicalName(me.name)
+    };
+
+    if (desktop) {
+        syncTopNavHeightVar();
+        renderWeeklyDesktop(ctx);
+        if (mobileEl) mobileEl.innerHTML = "";
+    } else {
+        renderWeeklyMobile(ctx);
+    }
+}
+
+function buildDayAddButtonsHtml(ymd, memberName, d) {
+    const nameJs = escapeJsStr(memberName);
+    return `<div class="flex items-center gap-1 opacity-75 sm:opacity-0 group-hover/cell:opacity-100 focus-within:opacity-100 transition-opacity">
+            <button type="button" onclick="window.openScheduleTaskModal(null, { date: '${ymd}', assignee: '${nameJs}' })"
+                class="flex-1 py-1 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 text-[9.5px] font-bold text-slate-400 hover:text-primary hover:border-primary/40 hover:bg-rose-50/40 dark:hover:bg-rose-950/20 transition-all flex items-center justify-center gap-0.5">
+                <span class="material-symbols-outlined text-[13px]">add</span> 1 việc
+            </button>
+            <button type="button" title="Thêm nhiều việc cho ngày ${d.getDate()}/${d.getMonth() + 1}" aria-label="Thêm nhiều việc cho ngày ${d.getDate()}/${d.getMonth() + 1}" onclick="window.openBulkScheduleModal({ mode: 'day', date: '${ymd}', assignee: '${nameJs}' })"
+                class="px-1.5 py-1 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 text-[9.5px] font-bold text-slate-400 hover:text-primary hover:border-primary/40 hover:bg-rose-50/40 dark:hover:bg-rose-950/20 transition-all flex items-center justify-center gap-0.5">
+                <span class="material-symbols-outlined text-[13px]">playlist_add</span>
+            </button>
+        </div>`;
+}
+
+function renderWeeklyDesktop(ctx) {
+    const headEl = document.getElementById("weeklyScheduleHead");
+    const bodyEl = document.getElementById("weeklyScheduleBody");
+    const colEl = document.getElementById("weeklyScheduleColgroup");
+    const { weekDates, weekYmds, todayYMD, canAdd, canManage, me, filteredTasks, members, compact } = ctx;
+
+    const dayLabels = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"];
+    const memberNames = new Set(members.map(m => m.name));
+
+    if (colEl) {
+        colEl.innerHTML = `<col class="schedule-member-col">${weekYmds.map(() => "<col>").join("")}`;
+    }
+
+    let headHtml = `<tr class="bg-white dark:bg-slate-900">
+        <th scope="col" class="schedule-member-col py-2.5 px-2.5 text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">Thành viên (${members.length})</th>`;
+    weekDates.forEach((d, idx) => {
+        const ymd = weekYmds[idx];
+        const isToday = ymd === todayYMD;
+        const dayCount = filteredTasks.filter(t => t.date === ymd && memberNames.has(t.assignee)).length;
+        headHtml += `<th scope="col" class="py-2.5 px-2 text-center border-b border-slate-100 dark:border-slate-800 ${isToday ? "bg-rose-50 dark:bg-[#2a1220] text-rose-600 dark:text-rose-400" : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"}">
+            <div class="text-xs font-black tracking-tight">${dayLabels[idx]}${isToday ? " · Nay" : ""}</div>
+            <div class="text-[10px] font-bold opacity-60 mt-0.5">${d.getDate()}/${d.getMonth() + 1}${dayCount > 0 ? ` · ${dayCount} việc` : ""}</div>
+        </th>`;
+    });
+    headHtml += `</tr>`;
+    headEl.innerHTML = headHtml;
 
     let bodyHtml = "";
     members.forEach(member => {
         const weekMemberTasks = filteredTasks.filter(t => weekYmds.includes(t.date) && t.assignee === member.name);
         const doneCount = weekMemberTasks.filter(t => t.status === "Hoàn thành").length;
+        const totalCount = weekMemberTasks.length;
         const weekHours = round2(weekMemberTasks.reduce((sum, t) => sum + (t.plannedHours || 0), 0));
+        const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
+        const barColor = pct >= 80 ? "bg-emerald-500" : pct >= 40 ? "bg-amber-500" : "bg-rose-500";
         const canAddForMember = canManage || (canAdd && canonicalName(me.name) === member.name);
+        const isCollapsed = state.collapsedMembers.has(member.name);
+        const nameJs = escapeJsStr(member.name);
 
         bodyHtml += `<tr class="group/row hover:bg-slate-50/40 dark:hover:bg-slate-800/30 transition-colors border-b border-slate-100 dark:border-slate-800">
-            <th scope="row" class="py-4 px-5 text-left align-top bg-white dark:bg-slate-900 shadow-[4px_0_12px_-6px_rgba(0,0,0,0.08)] border-r border-slate-100 dark:border-slate-800">
-                <button type="button" onclick="window.openMemberScorecard('${escapeJsStr(member.name)}')" class="flex items-center gap-3 text-left w-full group/member">
-                    <div class="w-10 h-10 rounded-2xl bg-gradient-to-br from-rose-50 to-indigo-50 dark:from-rose-950/60 dark:to-indigo-950/60 flex items-center justify-center text-xs font-black text-primary border border-rose-200/50 dark:border-rose-800/40 shrink-0">
-                        ${escapeHtml(member.initials)}
+            <th scope="row" class="schedule-member-col py-2 px-2 text-left align-top bg-white dark:bg-slate-900 border-r border-slate-100 dark:border-slate-800">
+                <div class="schedule-member-sticky">
+                    <div class="flex items-start gap-1.5">
+                        <button type="button" onclick="window.openMemberScorecard('${nameJs}')" class="flex items-start gap-1.5 text-left min-w-0 flex-1 group/member">
+                            <span class="w-6 h-6 rounded-lg bg-gradient-to-br from-rose-50 to-indigo-50 dark:from-rose-950/60 dark:to-indigo-950/60 flex items-center justify-center text-[9.5px] font-black text-primary border border-rose-200/50 dark:border-rose-800/40 shrink-0">${escapeHtml(member.initials)}</span>
+                            <span class="min-w-0">
+                                <span class="block text-[11.5px] font-black leading-tight text-slate-800 dark:text-slate-100 line-clamp-2 group-hover/member:text-primary transition-colors">${escapeHtml(member.name)}</span>
+                                <span class="block text-[9px] font-bold uppercase tracking-wide text-slate-400 truncate mt-0.5">${escapeHtml(member.dept)}</span>
+                            </span>
+                        </button>
+                        <button type="button" onclick="window.toggleScheduleMemberCollapse('${nameJs}')" aria-expanded="${isCollapsed ? "false" : "true"}" aria-label="${isCollapsed ? "Mở rộng" : "Thu gọn"} lịch của ${escapeHtml(member.name)}" title="${isCollapsed ? "Mở rộng" : "Thu gọn"}"
+                            class="shrink-0 w-6 h-6 -mr-0.5 rounded-md flex items-center justify-center text-slate-400 hover:text-primary hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors">
+                            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">${isCollapsed ? "unfold_more" : "unfold_less"}</span>
+                        </button>
                     </div>
-                    <div class="min-w-0">
-                        <p class="text-sm font-black text-slate-800 dark:text-slate-100 truncate group-hover/member:text-primary transition-colors">${escapeHtml(member.name)}</p>
-                        <p class="text-[10px] font-bold text-slate-400 uppercase tracking-wider truncate">${escapeHtml(member.dept)}</p>
-                        <div class="flex flex-wrap items-center gap-1.5 mt-1.5">
-                            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">${doneCount}/${weekMemberTasks.length} việc</span>
-                            <span class="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 dark:bg-indigo-950/50 text-indigo-600 dark:text-indigo-300">${formatNum(weekHours)}h DK</span>
-                        </div>
+                    <div class="flex items-center justify-between gap-1 mt-1.5 text-[9.5px] font-bold">
+                        <span class="text-slate-600 dark:text-slate-300 whitespace-nowrap">${doneCount}/${totalCount} việc</span>
+                        <span class="text-indigo-600 dark:text-indigo-300 whitespace-nowrap">${formatNum(weekHours)}h</span>
                     </div>
-                </button>
-                ${canAddForMember ? `<button type="button" onclick="window.openBulkScheduleModal({ mode: 'week', date: '${weekYmds[0]}', assignee: '${escapeJsStr(member.name)}' })"
-                    class="mt-2.5 w-full py-1 px-2 rounded-lg bg-rose-50/80 dark:bg-rose-950/40 text-primary hover:bg-rose-100 dark:hover:bg-rose-950/70 text-[10px] font-black flex items-center justify-center gap-1 transition-colors">
-                    <span class="material-symbols-outlined text-[13px]">playlist_add</span> + Lập lịch tuần
-                </button>` : ""}
+                    <div class="h-1 mt-1 rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden" role="img" aria-label="Hoàn thành ${pct}%">
+                        <div class="h-full ${barColor} rounded-full" style="width: ${pct}%"></div>
+                    </div>
+                    ${canAddForMember ? `<button type="button" onclick="window.openBulkScheduleModal({ mode: 'week', date: '${weekYmds[0]}', assignee: '${nameJs}' })"
+                        class="mt-1.5 w-full py-1 px-1.5 rounded-lg bg-rose-50/80 dark:bg-rose-950/40 text-primary hover:bg-rose-100 dark:hover:bg-rose-950/70 text-[9.5px] font-extrabold flex items-center justify-center gap-0.5 transition-colors">
+                        <span class="material-symbols-outlined text-[13px]">playlist_add</span> Lịch tuần
+                    </button>` : ""}
+                </div>
             </th>`;
 
         weekDates.forEach((d, idx) => {
             const ymd = weekYmds[idx];
             const isToday = ymd === todayYMD;
-            const dayTasks = weekMemberTasks.filter(t => t.date === ymd);
-            const dayOrders = getFilteredOrdersForDate(ymd)
-                .filter(o => getOrderAssignees(o).includes(member.name) && !isOrderLinkedInDay(o, dayTasks));
+            const { dayTasks, dayOrders } = getMemberDayItems(member, ymd, ctx);
+            const tdBase = `py-2 px-1.5 align-top group/cell border-r border-slate-50 dark:border-slate-800/60 ${isToday ? "bg-rose-50/25 dark:bg-rose-950/15" : ""}`;
+
+            if (isCollapsed) {
+                const total = dayTasks.length + dayOrders.length;
+                const done = dayTasks.filter(t => t.status === "Hoàn thành").length;
+                bodyHtml += `<td class="${tdBase} cursor-pointer text-center" onclick="window.toggleScheduleMemberCollapse('${nameJs}')" title="Bấm để mở rộng">
+                    ${total === 0
+                        ? `<span class="text-slate-300 dark:text-slate-600 text-[10px]">—</span>`
+                        : `<span class="inline-block px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold">${total} việc${done ? ` · ${done} xong` : ""}</span>`}
+                </td>`;
+                return;
+            }
 
             let cellCards = "";
-            dayTasks.forEach(t => {
-                const overdue = isOverdue(t, todayYMD);
-                const style = getStatusBadgeStyle(t.status, overdue);
-                const editable = canEditTask(t);
-                const linkHref = safeUrl(t.resultLink);
-                const catStyle = CATEGORY_COLORS[t.category] || CATEGORY_COLORS["Khác"];
-                const prioBadge = t.priority === "Cao" ? `<span class="text-[9px] font-black text-rose-600 dark:text-rose-400">● Cao</span>` : "";
-                const isDone = t.status === "Hoàn thành";
-                const statusLabel = overdue ? "Quá hạn" : isDone ? "100%" : (t.status === "Đang làm" ? "Đang làm" : "Chưa làm");
-                const completeBtnHtml = editable
-                    ? `<button type="button" aria-pressed="${isDone ? "true" : "false"}" aria-label="${isDone ? "Mở lại công việc" : "Đánh dấu hoàn thành công việc"} ${escapeHtml(t.title)}"
-                            onclick="window.toggleTaskComplete('${escapeHtml(t.id)}', event)"
-                            class="task-complete-btn w-full justify-center mt-2">
-                            <span class="material-symbols-outlined task-complete-icon text-[15px]" aria-hidden="true">${isDone ? "check_circle" : "radio_button_unchecked"}</span>
-                            ${isDone ? "Đã hoàn thành" : "Hoàn thành"}
-                        </button>`
-                    : (isDone ? `<div class="mt-2 flex items-center justify-center gap-1 text-[10px] font-black text-emerald-700 dark:text-emerald-300"><span class="material-symbols-outlined task-complete-icon-filled text-[15px]" aria-hidden="true">check_circle</span>Đã hoàn thành</div>` : "");
-                const linkedCodeClean = String(t.linkedOrderCode || "").replace(/^#/, "").trim();
+            dayTasks.forEach(t => { cellCards += buildWeeklyTaskCardHtml(t, todayYMD, { compact }); });
+            dayOrders.forEach(o => { cellCards += buildWeeklyOrderCardHtml(o, ymd, member.name, canAddForMember, { compact }); });
 
-                cellCards += `
-                    <div class="mb-2 p-2.5 rounded-xl border-l-4 shadow-sm hover:shadow-md transition-all cursor-pointer ${style.card}"
-                         onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')">
-                        <div class="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 mb-1">
-                            <span class="text-[9px] font-extrabold opacity-75 whitespace-nowrap">${escapeHtml(t.timeSlot || "Linh hoạt")}</span>
-                            <div class="flex items-center gap-1 shrink-0">
-                                ${prioBadge}
-                                <button type="button" ${editable && !isDone ? "" : "disabled"}
-                                    title="${editable && !isDone ? "Đổi nhanh trạng thái (Chưa làm → Đang làm)" : "Trạng thái"}"
-                                    onclick="window.quickCycleTaskStatus('${escapeHtml(t.id)}', event)"
-                                    class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[9px] font-black border border-current/20 ${editable && !isDone ? "hover:scale-105 transition-transform" : "cursor-default"}">
-                                    <span class="w-1.5 h-1.5 rounded-full ${style.dot}"></span>${statusLabel}
-                                </button>
-                            </div>
-                        </div>
-                        <p class="text-[11px] font-bold leading-snug line-clamp-2 mb-1.5 ${isDone ? "line-through opacity-75" : ""}">${escapeHtml(t.title)}</p>
-                        <div class="flex flex-wrap items-center gap-1">
-                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold border ${catStyle.badge}">${escapeHtml(t.category)}</span>
-                            ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event)" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100/90 text-rose-700 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-200">#${escapeHtml(linkedCodeClean)}</button>` : ""}
-                            ${t.source === "Việc phát sinh" ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100/80 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Phát sinh</span>` : ""}
-                            ${t.plannedQtyRaw ? `<span class="text-[9px] font-bold opacity-75">${escapeHtml(t.plannedQtyRaw)} ${escapeHtml(t.unit || "")}</span>` : ""}
-                            ${t.plannedHours ? `<span class="text-[9px] font-bold opacity-75">· ${formatNum(t.plannedHours)}h</span>` : ""}
-                            ${linkHref ? `<a href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Mở minh chứng" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline"><span class="material-symbols-outlined text-[13px]">link</span></a>` : ""}
-                            ${t.blocker ? `<span title="Vướng mắc: ${escapeHtml(t.blocker)}" class="inline-flex items-center text-rose-600 dark:text-rose-400"><span class="material-symbols-outlined text-[13px]">warning</span></span>` : ""}
-                        </div>
-                        ${completeBtnHtml}
-                    </div>`;
-            });
-
-            dayOrders.forEach(o => {
-                const isDone = o.status === "Hoàn thành";
-                cellCards += `
-                    <div class="mb-2 p-2 rounded-xl border border-dashed ${isDone ? "border-emerald-300 bg-emerald-50/40 text-emerald-900 dark:bg-emerald-950/20 dark:text-emerald-200" : "border-rose-300 bg-rose-50/40 text-rose-900 dark:bg-rose-950/20 dark:text-rose-200"} cursor-pointer hover:shadow-sm transition-all"
-                         onclick="window.jumpToOrder('${escapeHtml(o.id)}')">
-                        <div class="flex items-center justify-between text-[9px] font-black uppercase tracking-wider opacity-75">
-                            <span>Đơn #${escapeHtml(o.code || "")}</span>
-                            <span>${escapeHtml(o.status || "")}</span>
-                        </div>
-                        <p class="text-[11px] font-semibold leading-snug line-clamp-2 mt-0.5">${escapeHtml(o.title || "")}</p>
-                        ${canAddForMember && !isDone ? `<button type="button" onclick="window.openScheduleFromOrder('${escapeHtml(o.id)}', '${ymd}', '${escapeHtml(member.name)}', event)"
-                            class="mt-1.5 px-2 py-0.5 rounded-md bg-white/80 dark:bg-slate-800/80 border border-rose-200/70 dark:border-rose-700/60 text-[9px] font-black text-primary hover:bg-primary hover:text-white transition-colors">
-                            + Lên lịch việc
-                        </button>` : ""}
-                    </div>`;
-            });
-
-            const addBtnHtml = canAddForMember
-                ? `<div class="flex items-center gap-1 opacity-75 sm:opacity-0 group-hover/cell:opacity-100 focus-within:opacity-100 transition-opacity">
-                        <button type="button" onclick="window.openScheduleTaskModal(null, { date: '${ymd}', assignee: '${escapeHtml(member.name)}' })"
-                            class="flex-1 py-1.5 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-400 hover:text-primary hover:border-primary/40 hover:bg-rose-50/40 dark:hover:bg-rose-950/20 transition-all flex items-center justify-center gap-0.5">
-                            <span class="material-symbols-outlined text-[13px]">add</span> 1 việc
-                        </button>
-                        <button type="button" title="Thêm nhiều việc cho ngày ${d.getDate()}/${d.getMonth() + 1}" onclick="window.openBulkScheduleModal({ mode: 'day', date: '${ymd}', assignee: '${escapeHtml(member.name)}' })"
-                            class="px-2 py-1.5 rounded-lg border border-dashed border-slate-200 dark:border-slate-700 text-[10px] font-bold text-slate-400 hover:text-primary hover:border-primary/40 hover:bg-rose-50/40 dark:hover:bg-rose-950/20 transition-all flex items-center justify-center gap-0.5">
-                            <span class="material-symbols-outlined text-[13px]">playlist_add</span> Nhiều
-                        </button>
-                   </div>`
-                : "";
-
-            bodyHtml += `<td class="py-3 px-2.5 align-top group/cell border-r border-slate-50 dark:border-slate-800/60 ${isToday ? "bg-rose-50/25 dark:bg-rose-950/15" : ""}">
+            bodyHtml += `<td class="${tdBase}">
                 ${cellCards}
-                ${addBtnHtml}
+                ${canAddForMember ? buildDayAddButtonsHtml(ymd, member.name, d) : ""}
             </td>`;
         });
         bodyHtml += `</tr>`;
@@ -1037,11 +1222,124 @@ export function renderWeeklySchedule() {
     bodyEl.innerHTML = bodyHtml;
 }
 
+function renderWeeklyMobile(ctx) {
+    const el = document.getElementById("weeklyMobileView");
+    if (!el) return;
+    const { weekDates, weekYmds, todayYMD, canAdd, canManage, me, filteredTasks, members } = ctx;
+    const shortDays = ["T2", "T3", "T4", "T5", "T6", "T7", "CN"];
+    const longDays = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"];
+    const showAssigneePill = members.length > 1;
+
+    const dayCounts = weekYmds.map(ymd => members.reduce((n, m) => {
+        const it = getMemberDayItems(m, ymd, ctx);
+        return n + it.dayTasks.length + it.dayOrders.length;
+    }, 0));
+    const weekTotal = dayCounts.reduce((a, b) => a + b, 0);
+
+    let sel = state.mobileWeekDay;
+    if (sel !== "all" && !weekYmds.includes(sel)) {
+        sel = weekYmds.includes(todayYMD)
+            ? todayYMD
+            : (weekYmds.find((_, i) => dayCounts[i] > 0) || weekYmds[0]);
+        state.mobileWeekDay = sel;
+    }
+
+    // Dải chọn ngày cuộn ngang
+    let pills = `<button type="button" class="mobile-day-pill" aria-pressed="${sel === "all" ? "true" : "false"}" onclick="window.selectMobileWeekDay('all')">
+            <span>Cả tuần</span><span class="pill-count">${weekTotal} việc</span>
+        </button>`;
+    weekYmds.forEach((ymd, i) => {
+        const d = weekDates[i];
+        pills += `<button type="button" class="mobile-day-pill ${ymd === todayYMD ? "is-today" : ""}" aria-pressed="${sel === ymd ? "true" : "false"}" aria-label="${longDays[i]} ngày ${d.getDate()}/${d.getMonth() + 1}, ${dayCounts[i]} việc" onclick="window.selectMobileWeekDay('${ymd}')">
+            <span>${shortDays[i]}</span><span>${d.getDate()}/${d.getMonth() + 1}</span><span class="pill-count">${dayCounts[i] > 0 ? dayCounts[i] : "—"}</span>
+        </button>`;
+    });
+    const stripHtml = `<div class="no-scrollbar flex items-stretch gap-1.5 p-2.5 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 overflow-x-auto" role="group" aria-label="Chọn ngày trong tuần">${pills}</div>`;
+
+    const addBtns = (ymd, assignee) => `<div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" aria-label="Thêm 1 việc" onclick="window.openScheduleTaskModal(null, { date: '${ymd}', assignee: '${escapeJsStr(assignee)}' })"
+                class="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-primary hover:text-white flex items-center justify-center transition-all">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+            </button>
+            <button type="button" aria-label="Thêm nhiều việc" onclick="window.openBulkScheduleModal({ mode: 'day', date: '${ymd}', assignee: '${escapeJsStr(assignee)}' })"
+                class="w-9 h-9 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-primary hover:bg-primary hover:text-white flex items-center justify-center transition-all">
+                <span class="material-symbols-outlined text-[18px]" aria-hidden="true">playlist_add</span>
+            </button>
+        </div>`;
+
+    let content = "";
+    if (sel !== "all") {
+        const idx = weekYmds.indexOf(sel);
+        const d = weekDates[idx];
+        const ymd = sel;
+        content += `<div class="flex items-center justify-between px-3 py-2.5">
+                <h3 class="text-sm font-black text-slate-800 dark:text-slate-100 font-headline">${longDays[idx]} · ${formatDisplayDate(ymd)}${ymd === todayYMD ? ` <span class="text-primary">(Hôm nay)</span>` : ""}</h3>
+                <span class="text-[11px] font-bold text-slate-400">${dayCounts[idx]} việc</span>
+            </div>`;
+
+        const rows = members.map(m => ({ m, ...getMemberDayItems(m, ymd, ctx) }));
+        rows.sort((a, b) => (b.dayTasks.length + b.dayOrders.length) - (a.dayTasks.length + a.dayOrders.length));
+        let shown = 0;
+        rows.forEach(({ m, dayTasks, dayOrders }) => {
+            const canAddForMember = canManage || (canAdd && canonicalName(me.name) === m.name);
+            const n = dayTasks.length + dayOrders.length;
+            if (n === 0 && !canAddForMember) return;
+            shown++;
+            const wk = filteredTasks.filter(t => weekYmds.includes(t.date) && t.assignee === m.name);
+            const wkDone = wk.filter(t => t.status === "Hoàn thành").length;
+            content += `<div class="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50/80 dark:bg-slate-800/50 border-y border-slate-100 dark:border-slate-800">
+                    <button type="button" onclick="window.openMemberScorecard('${escapeJsStr(m.name)}')" class="flex items-center gap-2 min-w-0 text-left">
+                        <span class="w-[26px] h-[26px] rounded-lg bg-gradient-to-br from-rose-50 to-indigo-50 dark:from-rose-950/60 dark:to-indigo-950/60 flex items-center justify-center text-[10px] font-black text-primary border border-rose-200/50 dark:border-rose-800/40 shrink-0">${escapeHtml(m.initials)}</span>
+                        <span class="min-w-0">
+                            <span class="block text-xs font-black text-slate-800 dark:text-slate-100 truncate">${escapeHtml(m.name)}</span>
+                            <span class="block text-[10px] font-bold text-slate-400 truncate">${n > 0 ? `${n} việc hôm nay` : "Chưa có việc"} · ${wkDone}/${wk.length} tuần</span>
+                        </span>
+                    </button>
+                    ${canAddForMember ? addBtns(ymd, m.name) : ""}
+                </div>`;
+            if (n > 0) {
+                content += `<div class="px-3 pt-2">`;
+                dayTasks.forEach(t => { content += buildWeeklyTaskCardHtml(t, todayYMD, { mobile: true }); });
+                dayOrders.forEach(o => { content += buildWeeklyOrderCardHtml(o, ymd, m.name, canAddForMember, { mobile: true }); });
+                content += `</div>`;
+            }
+        });
+        if (shown === 0) {
+            content += `<div class="py-12 text-center text-slate-400">
+                    <span class="material-symbols-outlined text-4xl opacity-40 block mb-1">event_available</span>
+                    <p class="text-xs font-bold">Chưa có công việc trong ngày này</p>
+                    ${canAdd ? `<button type="button" onclick="window.openScheduleTaskModal(null, { date: '${ymd}', assignee: '${escapeJsStr(ctx.defaultAssignee)}' })" class="mt-3 px-4 py-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-800 text-primary text-xs font-black">+ Thêm công việc ngày này</button>` : ""}
+                </div>`;
+        }
+    } else {
+        weekYmds.forEach((ymd, idx) => {
+            const d = weekDates[idx];
+            const isToday = ymd === todayYMD;
+            let dayHtml = "";
+            members.forEach(m => {
+                const canAddForMember = canManage || (canAdd && canonicalName(me.name) === m.name);
+                const { dayTasks, dayOrders } = getMemberDayItems(m, ymd, ctx);
+                dayTasks.forEach(t => { dayHtml += buildWeeklyTaskCardHtml(t, todayYMD, { mobile: true, showAssignee: showAssigneePill }); });
+                dayOrders.forEach(o => { dayHtml += buildWeeklyOrderCardHtml(o, ymd, m.name, canAddForMember, { mobile: true, showAssignee: showAssigneePill }); });
+            });
+            content += `<div class="flex items-center justify-between gap-2 px-3 py-2 border-y border-slate-100 dark:border-slate-800 ${isToday ? "bg-rose-50 dark:bg-[#2a1220]" : "bg-slate-50/80 dark:bg-slate-800/50"}">
+                    <h3 class="text-xs font-black ${isToday ? "text-rose-600 dark:text-rose-400" : "text-slate-700 dark:text-slate-200"}">${longDays[idx]} · ${d.getDate()}/${d.getMonth() + 1}${isToday ? " · Nay" : ""}
+                        <span class="ml-1 font-bold text-slate-400">${dayCounts[idx] > 0 ? `${dayCounts[idx]} việc` : ""}</span></h3>
+                    ${canAdd ? addBtns(ymd, ctx.defaultAssignee) : ""}
+                </div>
+                <div class="px-3 ${dayHtml ? "pt-2" : "py-2"}">${dayHtml || `<p class="text-[11px] text-slate-400">Chưa có công việc</p>`}</div>`;
+        });
+    }
+
+    el.innerHTML = `${stripHtml}<div class="pb-3">${content}</div>`;
+}
+
 // ===== VIEW 2: MONTHLY CALENDAR =====
 
 export function renderMonthlyCalendar() {
     const grid = document.getElementById("calendarGrid");
     const titleEl = document.getElementById("calendarMonthTitle");
+    const detailEl = document.getElementById("monthlyMobileDayDetail");
     if (!grid) return;
 
     const year = state.anchorDate.getFullYear();
@@ -1056,18 +1354,36 @@ export function renderMonthlyCalendar() {
     const canAdd = canCreateOwn();
     const f = getFilterState();
     const defaultAssignee = f.user !== "all" ? f.user : canonicalName(getCurrentUser().name);
+    const mobile = !isDesktopViewport();
+    const monthPrefix = `${year}-${String(month + 1).padStart(2, "0")}`;
+
+    // Dữ liệu từng ngày (dùng cho cả lưới và phần chi tiết mobile)
+    const dayData = {};
+    for (let d = 1; d <= daysInMonth; d++) {
+        const ymd = `${monthPrefix}-${String(d).padStart(2, "0")}`;
+        const dayTasks = filteredTasks.filter(t => t.date === ymd);
+        const dayOrders = getFilteredOrdersForDate(ymd).filter(o => !isOrderLinkedInDay(o, dayTasks));
+        dayData[ymd] = { dayTasks, dayOrders, total: dayTasks.length + dayOrders.length };
+    }
+
+    // Ngày đang chọn trên mobile
+    let selected = state.mobileMonthDay;
+    if (!selected || !String(selected).startsWith(monthPrefix) || !dayData[selected]) {
+        const ymds = Object.keys(dayData);
+        selected = dayData[todayYMD] ? todayYMD : (ymds.find(y => dayData[y].total > 0) || ymds[0]);
+        state.mobileMonthDay = selected;
+    }
 
     let html = "";
     for (let i = 0; i < startOffset; i++) {
-        html += `<div class="bg-slate-50/40 dark:bg-slate-900/40 min-h-[150px] p-2 border-b border-r border-slate-100 dark:border-slate-800"></div>`;
+        html += `<div class="bg-slate-50/40 dark:bg-slate-900/40 min-h-[56px] md:min-h-[155px] p-2 border-b border-r border-slate-100 dark:border-slate-800"></div>`;
     }
 
     for (let d = 1; d <= daysInMonth; d++) {
-        const ymd = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+        const ymd = `${monthPrefix}-${String(d).padStart(2, "0")}`;
         const isToday = ymd === todayYMD;
-        const dayTasks = filteredTasks.filter(t => t.date === ymd);
-        const dayOrders = getFilteredOrdersForDate(ymd).filter(o => !isOrderLinkedInDay(o, dayTasks));
-        const totalItems = dayTasks.length + dayOrders.length;
+        const { dayTasks, dayOrders, total: totalItems } = dayData[ymd];
+        const isSelectedMobile = mobile && ymd === selected;
 
         let itemsHtml = "";
         dayTasks.forEach(t => {
@@ -1085,7 +1401,7 @@ export function renderMonthlyCalendar() {
             itemsHtml += `
                 <div class="w-full mb-1 pr-1.5 rounded-lg border-l-2 text-[10px] font-semibold flex items-center gap-0.5 hover:brightness-95 transition-all ${style.card}">
                     ${leadHtml}
-                    <button type="button" onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')" class="flex-1 min-w-0 text-left truncate py-1 ${isDone ? "line-through opacity-75" : ""}">${escapeHtml(shortOwner + t.title)}</button>
+                    <button type="button" onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')" title="${escapeHtml(t.title)}" class="flex-1 min-w-0 text-left truncate py-1 ${isDone ? "line-through opacity-75" : ""}">${escapeHtml(shortOwner + t.title)}</button>
                 </div>`;
         });
 
@@ -1099,31 +1415,79 @@ export function renderMonthlyCalendar() {
                 </button>`;
         });
 
+        // Chấm trạng thái gọn cho mobile (tối đa 4 chấm)
+        const dotColors = [
+            ...dayTasks.map(t => getStatusBadgeStyle(t.status, isOverdue(t, todayYMD)).dot),
+            ...dayOrders.map(o => (o.status === "Hoàn thành" ? "bg-emerald-500" : "bg-rose-500"))
+        ];
+        const dotsHtml = totalItems > 0
+            ? `<div class="schedule-month-mobile-dots">
+                    ${dotColors.slice(0, 4).map(c => `<span class="w-1.5 h-1.5 rounded-full ${c}"></span>`).join("")}
+                    ${totalItems > 4 ? `<span class="text-[9px] font-black text-slate-400">+${totalItems - 4}</span>` : ""}
+                </div>`
+            : "";
+
         html += `
-            <div class="bg-white dark:bg-slate-900 min-h-[150px] p-2 border-b border-r border-slate-100 dark:border-slate-800 group/day flex flex-col ${isToday ? "ring-2 ring-inset ring-primary/30 bg-rose-50/20 dark:bg-rose-950/15" : ""}">
-                <div class="flex items-center justify-between mb-1.5">
+            <div ${mobile ? `data-ymd="${ymd}" role="button" tabindex="0" aria-label="Ngày ${d}/${month + 1}, ${totalItems} việc" onclick="window.selectMobileMonthDay('${ymd}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.selectMobileMonthDay('${ymd}')}"` : ""}
+                class="schedule-month-cell bg-white dark:bg-slate-900 md:min-h-[155px] p-1.5 border-b border-r border-slate-100 dark:border-slate-800 group/day flex flex-col ${isToday ? "ring-2 ring-inset ring-primary/30 bg-rose-50/20 dark:bg-rose-950/15" : ""} ${isSelectedMobile ? "is-selected" : ""}">
+                <div class="flex items-center justify-center md:justify-between mb-1.5">
                     <div class="flex items-center gap-1.5">
                         <span class="text-xs font-black ${isToday ? "bg-primary text-white w-6 h-6 flex items-center justify-center rounded-full shadow-sm" : "text-slate-500 dark:text-slate-400"}">${d}</span>
-                        ${totalItems > 0 ? `<span class="text-[10px] font-bold text-slate-400">· ${totalItems} việc</span>` : ""}
+                        ${totalItems > 0 ? `<span class="hidden md:inline text-[10px] font-bold text-slate-400">· ${totalItems} việc</span>` : ""}
                     </div>
-                    ${canAdd ? `<div class="flex items-center gap-1 opacity-0 group-hover/day:opacity-100 focus-within:opacity-100 transition-all">
-                        <button type="button" title="Thêm 1 việc ngày ${d}/${month + 1}" onclick="window.openScheduleTaskModal(null, { date: '${ymd}', assignee: '${escapeHtml(defaultAssignee)}' })"
+                    ${canAdd ? `<div class="schedule-month-desktop-actions flex items-center gap-1 opacity-0 group-hover/day:opacity-100 focus-within:opacity-100 transition-all">
+                        <button type="button" title="Thêm 1 việc ngày ${d}/${month + 1}" aria-label="Thêm 1 việc ngày ${d}/${month + 1}" onclick="window.openScheduleTaskModal(null, { date: '${ymd}', assignee: '${escapeJsStr(defaultAssignee)}' })"
                             class="w-5 h-5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 hover:bg-primary hover:text-white flex items-center justify-center transition-all">
                             <span class="material-symbols-outlined text-[13px]">add</span>
                         </button>
-                        <button type="button" title="Thêm nhiều việc ngày ${d}/${month + 1}" onclick="window.openBulkScheduleModal({ mode: 'day', date: '${ymd}', assignee: '${escapeHtml(defaultAssignee)}' })"
+                        <button type="button" title="Thêm nhiều việc ngày ${d}/${month + 1}" aria-label="Thêm nhiều việc ngày ${d}/${month + 1}" onclick="window.openBulkScheduleModal({ mode: 'day', date: '${ymd}', assignee: '${escapeJsStr(defaultAssignee)}' })"
                             class="w-5 h-5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-primary hover:bg-primary hover:text-white flex items-center justify-center transition-all">
                             <span class="material-symbols-outlined text-[13px]">playlist_add</span>
                         </button>
                     </div>` : ""}
                 </div>
-                <div class="space-y-0.5 overflow-y-auto max-h-[125px] pr-0.5">
+                <div class="schedule-month-desktop-items space-y-0.5 overflow-y-auto max-h-[250px] pr-0.5">
                     ${itemsHtml}
                 </div>
+                ${dotsHtml}
             </div>`;
     }
 
     grid.innerHTML = html;
+
+    // Chi tiết ngày đang chọn (chỉ mobile)
+    if (!detailEl) return;
+    if (!mobile) {
+        detailEl.innerHTML = "";
+        return;
+    }
+    const sel = dayData[selected];
+    const showAssignee = f.user === "all";
+    let detailHtml = `<div class="flex items-center justify-between gap-2 mb-2">
+            <h3 class="text-sm font-black text-slate-800 dark:text-slate-100 font-headline">${escapeHtml(getWeekdayLabel(selected))} · ${escapeHtml(formatDisplayDate(selected))}
+                <span class="ml-1 text-[11px] font-bold text-slate-400">${sel.total} việc</span></h3>
+            ${canAdd ? `<div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" aria-label="Thêm 1 việc" onclick="window.openScheduleTaskModal(null, { date: '${selected}', assignee: '${escapeJsStr(defaultAssignee)}' })"
+                    class="w-9 h-9 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-primary hover:text-white flex items-center justify-center transition-all">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">add</span>
+                </button>
+                <button type="button" aria-label="Thêm nhiều việc" onclick="window.openBulkScheduleModal({ mode: 'day', date: '${selected}', assignee: '${escapeJsStr(defaultAssignee)}' })"
+                    class="w-9 h-9 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-primary hover:bg-primary hover:text-white flex items-center justify-center transition-all">
+                    <span class="material-symbols-outlined text-[18px]" aria-hidden="true">playlist_add</span>
+                </button>
+            </div>` : ""}
+        </div>`;
+    if (sel.total === 0) {
+        detailHtml += `<p class="py-6 text-center text-xs font-bold text-slate-400">Chưa có công việc trong ngày này</p>`;
+    } else {
+        sel.dayTasks.forEach(t => { detailHtml += buildWeeklyTaskCardHtml(t, todayYMD, { mobile: true, showAssignee }); });
+        sel.dayOrders.forEach(o => {
+            const assignee = getOrderAssignees(o)[0] || "";
+            const canAddOrder = Boolean(assignee) && (canManageAll() || (canAdd && canonicalName(getCurrentUser().name) === canonicalName(assignee)));
+            detailHtml += buildWeeklyOrderCardHtml(o, selected, assignee, canAddOrder, { mobile: true });
+        });
+    }
+    detailEl.innerHTML = detailHtml;
 }
 
 // ===== VIEW 3: DETAILED LIST TABLE =====
@@ -1619,6 +1983,7 @@ let _secondaryReportsRaf = null;
 
 export function renderReports() {
     refreshScheduleFilters();
+    updateMobileFilterBadge();
     switchScheduleView(state.currentView);
     // Các khối thống kê KPI phía dưới màn hình: dời sang frame kế tiếp để lịch chính hiện ngay khi click
     if (_secondaryReportsRaf) cancelAnimationFrame(_secondaryReportsRaf);
@@ -3414,6 +3779,16 @@ function bindScheduleUIEvents() {
         renderReports();
     });
 
+    // Bộ lọc thu gọn trên mobile
+    document.getElementById("btnToggleMobileScheduleFilters")?.addEventListener("click", (e) => {
+        const panel = document.getElementById("scheduleAdvancedFilters");
+        if (!panel) return;
+        const open = panel.classList.contains("hidden");
+        panel.classList.toggle("hidden", !open);
+        panel.classList.toggle("grid", open);
+        e.currentTarget.setAttribute("aria-expanded", open ? "true" : "false");
+    });
+
     // Single modal form controls
     document.getElementById("scheduleTaskForm")?.addEventListener("submit", (e) => saveScheduleTask(e, false));
     document.getElementById("btnSaveAndContinueTask")?.addEventListener("click", () => {
@@ -3767,6 +4142,10 @@ window.renderReports = renderReports;
 window.changeWeek = changeWeek;
 window.changeMonth = changeMonth;
 window.navigateSchedulePeriod = navigateSchedulePeriod;
+window.setScheduleDensity = setScheduleDensity;
+window.toggleScheduleMemberCollapse = toggleScheduleMemberCollapse;
+window.selectMobileWeekDay = selectMobileWeekDay;
+window.selectMobileMonthDay = selectMobileMonthDay;
 window.refreshScheduleFilters = refreshScheduleFilters;
 window.openScheduleTaskModal = openScheduleTaskModal;
 window.closeScheduleTaskModal = closeScheduleTaskModal;
@@ -3791,6 +4170,24 @@ window.triggerScheduleExcelImport = triggerScheduleExcelImport;
 function initScheduleManager() {
     initNativeDialogs();
     bindScheduleUIEvents();
+    syncTopNavHeightVar();
+    updateDensityButtonsUI();
+    updateMobileFilterBadge();
+    let resizeRaf = 0;
+    window.addEventListener("resize", () => {
+        if (resizeRaf) cancelAnimationFrame(resizeRaf);
+        resizeRaf = requestAnimationFrame(() => { resizeRaf = 0; syncTopNavHeightVar(); });
+    }, { passive: true });
+    // Đổi giữa desktop/mobile (xoay máy, đổi kích thước): dựng lại giao diện phù hợp
+    const viewportMq = window.matchMedia(DESKTOP_MQ);
+    const onViewportChange = () => {
+        syncTopNavHeightVar();
+        if (window.currentPage !== "reports" || !canViewSchedule()) return;
+        if (state.currentView === "week") renderWeeklySchedule();
+        else if (state.currentView === "month") renderMonthlyCalendar();
+    };
+    if (viewportMq.addEventListener) viewportMq.addEventListener("change", onViewportChange);
+    else if (viewportMq.addListener) viewportMq.addListener(onViewportChange);
     startTasksListener();
     if (canViewSchedule() && window.currentPage === "reports") {
         renderReports();
