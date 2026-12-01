@@ -3315,6 +3315,9 @@ window.getStatusColor = function(status) {
                     if (me.name && me.name !== localStorage.getItem('nevo_user')) {
                         localStorage.setItem('nevo_user', me.name);
                     }
+                    if (typeof window.refreshPermissionUI === 'function') {
+                        window.refreshPermissionUI();
+                    }
                 }
             }
             

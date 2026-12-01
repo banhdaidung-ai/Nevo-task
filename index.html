@@ -35,7 +35,7 @@
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&family=Inter:wght@300..700&display=swap" as="style">
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" as="style">
     <!-- Local CSS (critical, loads first) -->
-    <link rel="stylesheet" href="index.css?v=20261202-1">
+    <link rel="stylesheet" href="index.css?v=20261202-2">
     <!-- Tailwind CSS (render-blocking, required for layout) -->
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <!-- Non-critical JS: defer to load AFTER HTML parsing -->
@@ -895,6 +895,20 @@
 <!-- ==================== PAGE 2: ORDER MANAGEMENT ==================== -->
 <div id="page-orders" class="page">
     <div class="p-3 md:p-5 max-w-full mx-auto">
+        <!-- Contextual Back-to-Schedule Banner (shown when jumping from a Schedule Task) -->
+        <div id="scheduleReturnBanner" class="hidden mb-3 rounded-2xl px-3.5 py-2.5 bg-rose-50/95 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-800 shadow-sm flex flex-wrap items-center justify-between gap-2.5 animate-fade-in-up">
+            <div class="flex items-center gap-2.5 min-w-0">
+                <button type="button" onclick="window.returnToScheduleFromOrder()" class="px-3.5 py-1.5 rounded-xl bg-gradient-primary text-white text-xs font-black shadow-md shadow-primary/20 hover:opacity-95 active:scale-95 transition-all inline-flex items-center gap-1.5 shrink-0">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+                    Quay lại Lịch làm việc
+                </button>
+                <p id="scheduleReturnContextText" class="text-xs font-semibold text-slate-700 dark:text-slate-200 truncate"></p>
+            </div>
+            <button type="button" onclick="window.clearScheduleReturnContext()" title="Ẩn thanh quay lại" aria-label="Ẩn thanh quay lại" class="p-1 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-100/70 dark:hover:bg-rose-900/40 transition-colors shrink-0">
+                <span class="material-symbols-outlined text-[16px]" aria-hidden="true">close</span>
+            </button>
+        </div>
+
         <!-- Order Window Countdown Banner -->
         <div id="indexOwBanner" class="hidden mb-3 rounded-xl p-3 shadow-lg animate-fade-in-up" style="background:linear-gradient(135deg,#0d9488,#06b6d4)">
             <div class="flex items-center justify-between flex-wrap gap-3">
@@ -1825,6 +1839,9 @@
                 </div>
             </div>
 
+            <!-- Unscheduled Creative Orders Inbox (collapsible drag-and-drop tray) -->
+            <div id="unscheduledOrdersInbox" class="hidden border-b border-amber-200/80 dark:border-amber-800/50 bg-amber-50/70 dark:bg-amber-950/25"></div>
+
             <!-- View 1: Weekly Matrix (desktop) + Day-picker agenda (mobile) -->
             <div id="weeklyScheduleContainer" class="schedule-weekly-container">
                 <div id="weeklyDesktopWrap" class="hidden md:block schedule-weekly-scroll" tabindex="0" role="region" aria-labelledby="scheduleWorkspaceHeading">
@@ -1948,10 +1965,10 @@
                 <div class="bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm min-w-0">
                     <div class="flex items-center gap-2 mb-3">
                         <span class="w-2 h-2 rounded-full bg-sky-500"></span>
-                        <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Sản lượng (TT / KH)</span>
+                        <span class="text-[10px] font-black text-slate-400 uppercase tracking-widest">Sản lượng &amp; Điểm QĐ</span>
                     </div>
                     <div id="kpiQtySummary" class="text-xl sm:text-2xl font-black text-[#1e293b] dark:text-slate-100 font-headline">0 / 0</div>
-                    <p id="kpiQtyDetail" class="text-[11px] font-bold text-slate-500 mt-2">Tỷ lệ sản lượng đạt: 0%</p>
+                    <p id="kpiQtyDetail" class="text-[11px] font-bold text-slate-500 mt-2">Điểm QĐ đạt: 0 / 0đ (0%)</p>
                 </div>
 
                 <div class="bg-white dark:bg-slate-900 p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl border border-slate-100 dark:border-slate-800 shadow-sm min-w-0">
@@ -1991,6 +2008,7 @@
                                 <th scope="col" class="py-3.5 px-4">% Hoàn thành</th>
                                 <th scope="col" class="py-3.5 px-3 text-center">Giờ DK / TT (Lệch)</th>
                                 <th scope="col" class="py-3.5 px-3 text-center">SL KH / TT</th>
+                                <th scope="col" class="py-3.5 px-3 text-center" title="Điểm sản lượng quy đổi theo độ khó (S=1đ, M=2đ, L=4đ, XL=8đ)">Điểm QĐ (Đạt/KH)</th>
                                 <th scope="col" class="py-3.5 px-3 text-center">% Phát sinh</th>
                                 <th scope="col" class="py-3.5 px-3 text-center">Duyệt (Đạt / Sửa)</th>
                                 <th scope="col" class="py-3.5 px-4 text-right">Đánh giá</th>
@@ -2805,7 +2823,13 @@
                         <p class="text-[10px] font-bold text-slate-400 uppercase tracking-widest">Thông tin chi tiết đơn hàng</p>
                     </div>
                 </div>
-                <button onclick="window.closeViewOrderModal()" class="p-2 hover:bg-slate-200 rounded-full transition-all"><span class="material-symbols-outlined text-slate-400">close</span></button>
+                <div class="flex items-center gap-2">
+                    <button id="viewModalBackToScheduleBtn" type="button" onclick="window.returnToScheduleFromOrder()" class="hidden px-3.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-primary text-xs font-black hover:bg-rose-100 transition-all inline-flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+                        Về Lịch làm việc
+                    </button>
+                    <button onclick="window.closeViewOrderModal()" class="p-2 hover:bg-slate-200 rounded-full transition-all"><span class="material-symbols-outlined text-slate-400">close</span></button>
+                </div>
             </div>
             <div class="p-8 max-h-[70vh] overflow-y-auto">
                 <div class="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
@@ -3265,9 +3289,15 @@
                     Mã đơn hàng: <span id="editModalHeaderId" class="font-bold text-white bg-white/20 px-2.5 py-0.5 rounded-full text-xs tracking-wider">#ORD-0000</span>
                 </p>
             </div>
-            <button onclick="closeEditModal()" class="w-10 h-10 flex items-center justify-center rounded-full bg-white/20 hover:bg-white/30 text-white transition-colors" title="Đóng">
-                <span class="material-symbols-outlined text-[24px]">close</span>
-            </button>
+            <div class="flex items-center gap-2">
+                <button id="editModalBackToScheduleBtn" type="button" onclick="window.returnToScheduleFromOrder()" class="hidden px-3.5 py-2 rounded-xl bg-white text-[#b80035] text-xs font-black shadow-md hover:bg-rose-50 transition-all inline-flex items-center gap-1.5">
+                    <span class="material-symbols-outlined text-[16px]" aria-hidden="true">arrow_back</span>
+                    Quay lại Lịch làm việc
+                </button>
+                <button onclick="closeEditModal()" class="w-10 h-10 flex items-center justify-center rounded-full bg-white/20 hover:bg-white/30 text-white transition-colors" title="Đóng">
+                    <span class="material-symbols-outlined text-[24px]">close</span>
+                </button>
+            </div>
         </div>
 
         <!-- Body -->
@@ -3599,7 +3629,7 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 sm:grid-cols-5 gap-3">
+            <div class="grid grid-cols-2 sm:grid-cols-6 gap-3">
                 <div>
                     <label for="taskDeadline" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Deadline</label>
                     <input id="taskDeadline" type="date" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold"/>
@@ -3610,6 +3640,15 @@
                         <option value="Cao">Cao</option>
                         <option value="Trung bình">Trung bình</option>
                         <option value="Thấp">Thấp</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="taskComplexity" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1" title="Độ khó công việc để tính điểm sản lượng quy đổi">Độ khó (Điểm QĐ)</label>
+                    <select id="taskComplexity" data-auto="1" class="w-full px-2.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-indigo-700 dark:text-indigo-300">
+                        <option value="S">S · Đơn giản (1đ)</option>
+                        <option value="M" selected>M · Tiêu chuẩn (2đ)</option>
+                        <option value="L">L · Phức tạp (4đ)</option>
+                        <option value="XL">XL · Chiến dịch (8đ)</option>
                     </select>
                 </div>
                 <div>
@@ -3636,7 +3675,12 @@
 
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div>
-                    <label for="taskLinkedOrder" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Mã đơn liên kết (tùy chọn)</label>
+                    <div class="flex items-center justify-between gap-2 mb-1">
+                        <label for="taskLinkedOrder" class="block text-xs font-bold text-slate-600 dark:text-slate-300">Mã đơn liên kết (tùy chọn)</label>
+                        <button type="button" onclick="const v=document.getElementById('taskLinkedOrder')?.value; if(v) window.jumpToOrderByCode(v, event, document.getElementById('taskEditId')?.value || '')" class="text-[10px] font-black text-primary hover:underline inline-flex items-center gap-0.5">
+                            Mở đơn <span class="material-symbols-outlined text-[12px]" aria-hidden="true">open_in_new</span>
+                        </button>
+                    </div>
                     <input id="taskLinkedOrder" type="text" list="scheduleOrdersDatalist" placeholder="VD: NV-0625" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold"/>
                     <datalist id="scheduleOrdersDatalist"></datalist>
                     <datalist id="scheduleTimeSlotsDatalist">
@@ -4116,8 +4160,8 @@
 </script>
 <script type="module" src="security-utils.js?v=20261201-1"></script>
 <script type="module" src="main.js?v=20261201-2"></script>
-<script type="module" src="orders-manager.js?v=20261201-2"></script>
-<script type="module" src="schedule-manager.js?v=20261202-1"></script>
+<script type="module" src="orders-manager.js?v=20261202-2"></script>
+<script type="module" src="schedule-manager.js?v=20261202-2"></script>
 <script type="module" src="notifications-palette.js?v=20261201-2"></script>
 <script type="module" src="collaboration-kanban.js?v=20261201-2"></script>
 
@@ -4303,9 +4347,14 @@
             financeBulkDeleteBtn.classList.add('hidden');
         }
 
-        // Check schedule access
+        // Check schedule access (chỉ phòng Creative hoặc Admin mới được thêm lịch)
         const canViewSched = checkPermission('schedule_view') || checkPermission('reports_view');
-        const canCreateSched = checkPermission('schedule_create_own') || checkPermission('schedule_manage_all');
+        const userRoleLower = (localStorage.getItem('nevo_role') || 'user').trim().toLowerCase();
+        const userDeptLower = (localStorage.getItem('nevo_dept') || '').trim().toLowerCase();
+        const isCreativeOrAdmin = typeof window.isCurrentUserCreativeOrAdmin === 'function'
+            ? window.isCurrentUserCreativeOrAdmin()
+            : (userRoleLower === 'admin' || userDeptLower.includes('creative'));
+        const canCreateSched = isCreativeOrAdmin && (checkPermission('schedule_create_own') || checkPermission('schedule_manage_all'));
 
         if (scheduleLink) scheduleLink.classList.toggle('hidden', !canViewSched);
         if (mobileScheduleLink) {

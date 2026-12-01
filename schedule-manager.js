@@ -41,6 +41,34 @@ export const SCHEDULE_TIME_SLOTS = [
 
 export const SCHEDULE_PRIORITIES = ["Cao", "Trung bình", "Thấp"];
 
+export const SCHEDULE_COMPLEXITIES = [
+    { code: "S", points: 1, shortLabel: "S (1đ)", label: "S · Đơn giản (1đ)" },
+    { code: "M", points: 2, shortLabel: "M (2đ)", label: "M · Tiêu chuẩn (2đ)" },
+    { code: "L", points: 4, shortLabel: "L (4đ)", label: "L · Phức tạp (4đ)" },
+    { code: "XL", points: 8, shortLabel: "XL (8đ)", label: "XL · Chiến dịch (8đ)" }
+];
+
+const COMPLEXITY_POINTS_MAP = { S: 1, M: 2, L: 4, XL: 8 };
+
+function inferComplexityFromHours(plannedHours, category = "") {
+    const h = Number(plannedHours) || 0;
+    if (h > 6) return "XL";
+    if (h > 3) return "L";
+    if (h > 1) return "M";
+    if (h > 0) return "S";
+    return category === "Họp / điều phối" ? "S" : "M";
+}
+
+function resolveTaskComplexity(rawVal, plannedHours = 0, category = "") {
+    const up = String(rawVal || "").trim().toUpperCase();
+    if (COMPLEXITY_POINTS_MAP[up]) return up;
+    return inferComplexityFromHours(plannedHours, category);
+}
+
+function getComplexityPoints(code) {
+    return COMPLEXITY_POINTS_MAP[String(code || "").toUpperCase()] || 2;
+}
+
 export const SCHEDULE_UNITS = [
     "Ảnh",
     "Video",
@@ -96,6 +124,7 @@ const state = {
     density: (() => { try { return localStorage.getItem("nevo_schedule_density") === "comfortable" ? "comfortable" : "compact"; } catch (_) { return "compact"; } })(),
     collapsedMembers: new Set(),
     expandedDayCells: new Set(),
+    inboxExpanded: false,
     mobileWeekDay: null, // null: tự chọn hôm nay / ngày có việc; "all": Cả tuần
     mobileMonthDay: null, // YYYY-MM-DD đang chọn ở Lịch Tháng (mobile)
     charts: { workload: null, daily: null },
@@ -382,18 +411,56 @@ function isLateCompleted(task) {
     );
 }
 
-// ===== RBAC HELPERS =====
+// ===== RBAC & CREATIVE DEPARTMENT HELPERS =====
+
+export function isCreativeDepartment(deptRaw) {
+    return String(deptRaw || "").trim().toLowerCase().includes("creative");
+}
+
+function getCurrentUserResolvedDept() {
+    const me = getCurrentUser();
+    const users = window.allUsersData || [];
+    if (users.length > 0) {
+        const myEmpId = String(me.empId || "").trim().toLowerCase();
+        const myEmail = String(me.email || "").trim().toLowerCase();
+        const myCanon = canonicalName(me.name).toLowerCase();
+        const found = users.find(u =>
+            (myEmpId && (String(u.id || "").toLowerCase() === myEmpId || String(u.empId || "").toLowerCase() === myEmpId)) ||
+            (myEmail && String(u.email || "").trim().toLowerCase() === myEmail) ||
+            (myCanon && canonicalName(u.name).toLowerCase() === myCanon)
+        );
+        if (found && (found.dept || found.department)) {
+            return found.dept || found.department;
+        }
+    }
+    return me.dept || "";
+}
+
+export function isCurrentUserCreativeOrAdmin() {
+    const me = getCurrentUser();
+    const role = String(me.role || "").trim().toLowerCase();
+    if (role === "admin") return true;
+    return isCreativeDepartment(getCurrentUserResolvedDept());
+}
 
 function canViewSchedule() {
     return checkPermission("schedule_view") || checkPermission("reports_view");
 }
 
 function canManageAll() {
-    return checkPermission("schedule_manage_all");
+    return isCurrentUserCreativeOrAdmin() && checkPermission("schedule_manage_all");
 }
 
 function canCreateOwn() {
-    return checkPermission("schedule_create_own") || canManageAll();
+    return isCurrentUserCreativeOrAdmin() && (checkPermission("schedule_create_own") || checkPermission("schedule_manage_all"));
+}
+
+function syncScheduleCreateButtonsUI() {
+    const allowed = canCreateOwn();
+    ["btnOpenBulkSchedule", "btnAddScheduleTask", "btnImportScheduleExcel"].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.toggle("hidden", !allowed);
+    });
 }
 
 function isTaskOwner(task) {
@@ -433,6 +500,9 @@ function startTasksListener() {
                 : parseQty(raw.actualQtyRaw);
             const assignee = canonicalName(raw.assignee);
             const memberInfo = resolveMemberInfo(assignee);
+            const category = raw.category || "Khác";
+            const complexity = resolveTaskComplexity(raw.complexity, plannedHours, category);
+            const complexityPoints = getComplexityPoints(complexity);
             list.push({
                 id: docSnap.id,
                 ...raw,
@@ -440,7 +510,9 @@ function startTasksListener() {
                 assignee,
                 assigneeId: raw.assigneeId || memberInfo.empId || "",
                 department: raw.department || memberInfo.dept || "",
-                category: raw.category || "Khác",
+                category,
+                complexity,
+                complexityPoints,
                 source: raw.source || "Trong KH tháng",
                 timeSlot: raw.timeSlot || "Linh hoạt",
                 deadline: normalizeDateYMD(raw.deadline),
@@ -494,18 +566,21 @@ function getFilterState() {
 
 /** Populate department, member, category, and linked-order filter dropdowns. */
 export function refreshScheduleFilters() {
+    syncScheduleCreateButtonsUI();
     const deptEl = document.getElementById("scheduleDeptFilter");
     const userEl = document.getElementById("scheduleUserFilter");
     const catEl = document.getElementById("scheduleCategoryFilter");
     const modalAssigneeEl = document.getElementById("taskAssignee");
     const ordersDatalist = document.getElementById("scheduleOrdersDatalist");
 
-    // 1. Departments
+    // 1. Departments (ưu tiên Creative + các phòng ban có công việc trên lịch)
     if (deptEl) {
         const prev = deptEl.value || "all";
-        const deptSet = new Set();
-        (window.departmentsData || []).forEach(d => d.name && deptSet.add(d.name));
-        (window.allUsersData || []).forEach(u => (u.dept || u.department) && deptSet.add(u.dept || u.department));
+        const deptSet = new Set(["Creative"]);
+        (window.allUsersData || []).forEach(u => {
+            const d = u.dept || u.department;
+            if (d && isCreativeDepartment(d)) deptSet.add(d);
+        });
         state.tasks.forEach(t => t.department && t.department !== "Chưa phân phòng" && deptSet.add(t.department));
         const depts = Array.from(deptSet).sort((a, b) => a.localeCompare(b, "vi"));
         deptEl.innerHTML = `<option value="all">Tất cả phòng ban</option>` +
@@ -513,16 +588,27 @@ export function refreshScheduleFilters() {
         if (prev && (prev === "all" || deptSet.has(prev))) deptEl.value = prev;
     }
 
-    // 2. Members (merge Firestore users + task assignees)
+    // 2. Members: lọc riêng nhân sự Creative cho tạo/giao lịch; bộ lọc xem lịch giữ thêm người đã có việc
     const memberMap = new Map();
     (window.allUsersData || []).forEach(u => {
-        if (!u.name) return;
+        if (!u.name || u.status === "inactive") return;
         const name = canonicalName(u.name);
         memberMap.set(name.toLowerCase(), {
             name,
             dept: u.dept || u.department || "Chưa phân phòng"
         });
     });
+    const creativeMembers = Array.from(memberMap.values())
+        .filter(m => isCreativeDepartment(m.dept))
+        .sort((a, b) => a.name.localeCompare(b.name, "vi"));
+
+    // Nếu danh sách users chưa kịp tải xong mà người đang đăng nhập là Creative/Admin thì bổ sung tạm
+    const me = getCurrentUser();
+    const myCanon = canonicalName(me.name);
+    if (creativeMembers.length === 0 && myCanon && isCurrentUserCreativeOrAdmin()) {
+        creativeMembers.push({ name: myCanon, dept: getCurrentUserResolvedDept() || "Creative" });
+    }
+
     state.tasks.forEach(t => {
         if (!t.assignee) return;
         const key = t.assignee.toLowerCase();
@@ -530,14 +616,16 @@ export function refreshScheduleFilters() {
             memberMap.set(key, { name: t.assignee, dept: t.department || "Chưa phân phòng" });
         }
     });
-    const allMembers = Array.from(memberMap.values()).sort((a, b) => a.name.localeCompare(b.name, "vi"));
+    const filterableMembers = Array.from(memberMap.values())
+        .filter(m => isCreativeDepartment(m.dept) || state.tasks.some(t => canonicalName(t.assignee) === m.name))
+        .sort((a, b) => a.name.localeCompare(b.name, "vi"));
 
     if (userEl) {
         const prev = userEl.value || "all";
         const selectedDept = deptEl?.value || "all";
         const visibleMembers = selectedDept === "all"
-            ? allMembers
-            : allMembers.filter(m => m.dept === selectedDept);
+            ? filterableMembers
+            : filterableMembers.filter(m => m.dept === selectedDept);
         userEl.innerHTML = `<option value="all">Tất cả thành viên</option>` +
             visibleMembers.map(m => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)}</option>`).join("");
         if (prev === "all" || visibleMembers.some(m => m.name === prev)) {
@@ -547,19 +635,19 @@ export function refreshScheduleFilters() {
 
     if (modalAssigneeEl) {
         const prev = modalAssigneeEl.value;
-        modalAssigneeEl.innerHTML = allMembers
+        modalAssigneeEl.innerHTML = creativeMembers
             .map(m => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.dept)})</option>`)
             .join("");
-        if (prev && allMembers.some(m => m.name === prev)) modalAssigneeEl.value = prev;
+        if (prev && creativeMembers.some(m => m.name === prev)) modalAssigneeEl.value = prev;
     }
 
     const bulkAssigneeEl = document.getElementById("bulkAssignee");
     if (bulkAssigneeEl) {
         const prev = bulkAssigneeEl.value;
-        bulkAssigneeEl.innerHTML = allMembers
+        bulkAssigneeEl.innerHTML = creativeMembers
             .map(m => `<option value="${escapeHtml(m.name)}">${escapeHtml(m.name)} (${escapeHtml(m.dept)})</option>`)
             .join("");
-        if (prev && allMembers.some(m => m.name === prev)) bulkAssigneeEl.value = prev;
+        if (prev && creativeMembers.some(m => m.name === prev)) bulkAssigneeEl.value = prev;
     }
 
     // 3. Categories
@@ -706,18 +794,144 @@ function isOrderLinkedInDay(order, dayTasks) {
     return dayTasks.some(t => String(t.linkedOrderCode || "").replace(/^#/, "").trim().toUpperCase() === code);
 }
 
-export function jumpToOrderByCode(orderCode, event) {
+export function syncScheduleReturnUI() {
+    const ctx = window._scheduleReturnContext || null;
+    const banner = document.getElementById("scheduleReturnBanner");
+    const textEl = document.getElementById("scheduleReturnContextText");
+    const editBackBtn = document.getElementById("editModalBackToScheduleBtn");
+    const viewBackBtn = document.getElementById("viewModalBackToScheduleBtn");
+    const active = Boolean(ctx);
+
+    if (banner) banner.classList.toggle("hidden", !active);
+    if (editBackBtn) editBackBtn.classList.toggle("hidden", !active);
+    if (viewBackBtn) viewBackBtn.classList.toggle("hidden", !active);
+
+    if (active && textEl) {
+        const orderPart = ctx.orderCode ? `#${ctx.orderCode}` : "đơn hàng";
+        textEl.textContent = ctx.taskTitle
+            ? `Đang xem ${orderPart} từ công việc: "${ctx.taskTitle}"`
+            : `Đang xem ${orderPart} mở từ Lịch làm việc`;
+    }
+}
+
+export function clearScheduleReturnContext() {
+    window._scheduleReturnContext = null;
+    syncScheduleReturnUI();
+}
+
+export function jumpToOrderByCode(orderCode, event, taskId = "") {
     if (event) event.stopPropagation();
     const clean = String(orderCode || "").replace(/^#/, "").trim().toUpperCase();
     if (!clean) return;
     const found = (window.allOrdersData || []).find(
         o => String(o.code || "").replace(/^#/, "").trim().toUpperCase() === clean
     );
-    if (found && typeof window.jumpToOrder === "function") {
-        window.jumpToOrder(found.id);
-    } else {
+    if (!found || typeof window.jumpToOrder !== "function") {
         showToast("Không tìm thấy đơn", `Không thấy mã đơn #${clean} trong danh sách đơn hàng.`, "info", "info");
+        return;
     }
+
+    const task = taskId
+        ? state.tasks.find(t => t.id === taskId)
+        : state.tasks.find(t => String(t.linkedOrderCode || "").replace(/^#/, "").trim().toUpperCase() === clean);
+
+    window._scheduleReturnContext = {
+        taskId: task?.id || taskId || "",
+        orderId: found.id,
+        orderCode: clean,
+        taskTitle: task?.title || "",
+        taskDate: task?.date || "",
+        taskAssignee: task?.assignee || "",
+        view: state.currentView,
+        anchorTime: state.anchorDate.getTime(),
+        mobileWeekDay: state.mobileWeekDay,
+        mobileMonthDay: state.mobileMonthDay
+    };
+
+    document.getElementById("scheduleTaskDialog")?.close();
+    window.jumpToOrder(found.id);
+    syncScheduleReturnUI();
+}
+
+export function jumpToOrderFromSchedule(orderId, event, ymd = "", assignee = "") {
+    if (event) event.stopPropagation();
+    const found = (window.allOrdersData || []).find(o => o.id === orderId);
+    if (!found || typeof window.jumpToOrder !== "function") return;
+
+    window._scheduleReturnContext = {
+        taskId: "",
+        orderId: found.id,
+        orderCode: String(found.code || "").replace(/^#/, "").trim(),
+        taskTitle: found.title || "",
+        taskDate: ymd || "",
+        taskAssignee: assignee || "",
+        view: state.currentView,
+        anchorTime: state.anchorDate.getTime(),
+        mobileWeekDay: state.mobileWeekDay,
+        mobileMonthDay: state.mobileMonthDay
+    };
+
+    window.jumpToOrder(found.id);
+    syncScheduleReturnUI();
+}
+
+export function returnToScheduleFromOrder() {
+    const ctx = window._scheduleReturnContext;
+    if (!ctx) {
+        if (window.navigateTo) window.navigateTo("reports");
+        return;
+    }
+
+    if (typeof window.closeEditModal === "function") window.closeEditModal();
+    if (typeof window.closeViewOrderModal === "function") window.closeViewOrderModal();
+
+    if (ctx.anchorTime) state.anchorDate = new Date(ctx.anchorTime);
+    if (ctx.view) state.currentView = ctx.view;
+    if (ctx.mobileWeekDay) state.mobileWeekDay = ctx.mobileWeekDay;
+    if (ctx.mobileMonthDay) state.mobileMonthDay = ctx.mobileMonthDay;
+    if (ctx.taskAssignee) {
+        state.collapsedMembers.delete(ctx.taskAssignee);
+        if (ctx.taskDate) {
+            state.expandedDayCells.add(`${ctx.taskAssignee}__${ctx.taskDate}`);
+        }
+    }
+
+    window._scheduleReturnContext = null;
+    syncScheduleReturnUI();
+
+    window._returningToSchedule = true;
+    try {
+        if (window.navigateTo) window.navigateTo("reports");
+    } finally {
+        window._returningToSchedule = false;
+    }
+
+    const highlightTarget = () => {
+        const esc = (v) => (window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/"/g, '\\"'));
+        let el = null;
+        if (ctx.taskId) {
+            const candidates = Array.from(document.querySelectorAll(`[data-schedule-task-id="${esc(ctx.taskId)}"]`));
+            el = candidates.find(node => node.offsetParent !== null) || candidates[0] || null;
+        }
+        if (!el && ctx.orderId) {
+            const orderNodes = Array.from(document.querySelectorAll(`[data-schedule-order-id="${esc(ctx.orderId)}"]`));
+            el = orderNodes.find(node => node.offsetParent !== null) || orderNodes[0] || null;
+        }
+        if (!el) return;
+
+        el.scrollIntoView({ behavior: "smooth", block: "center", inline: "nearest" });
+        el.classList.remove("schedule-task-return-highlight");
+        // Force animation restart if triggered consecutively
+        void el.offsetWidth;
+        el.classList.add("schedule-task-return-highlight");
+        setTimeout(() => {
+            el.classList.remove("schedule-task-return-highlight");
+        }, 4000);
+    };
+
+    requestAnimationFrame(() => {
+        setTimeout(highlightTarget, 60);
+    });
 }
 
 export function openScheduleFromOrder(orderId, dateYMD, memberName, event) {
@@ -1022,17 +1236,19 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
                 </div>`
             : "";
 
+        const cCode = t.complexity || resolveTaskComplexity("", t.plannedHours, t.category);
+        const cPts = t.complexityPoints || getComplexityPoints(cCode);
         const compactMetaRow = `<div class="flex items-center justify-between gap-1 mt-1.5 min-w-0">
                 <div class="flex items-center gap-1 min-w-0 flex-wrap">
                     <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold border truncate max-w-[6.5rem] ${catStyle.badge}">${escapeHtml(t.category)}</span>
-                    ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event)" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200/80 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800/70">#${escapeHtml(linkedCodeClean)}</button>` : ""}
+                    ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event, '${idEsc}')" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200/80 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800/70">#${escapeHtml(linkedCodeClean)}</button>` : ""}
                     ${t.blocker ? `<span title="Vướng mắc: ${escapeHtml(t.blocker)}" class="inline-flex items-center text-rose-600 dark:text-rose-400"><span class="material-symbols-outlined text-[13px]">warning</span></span>` : ""}
                     ${linkHref ? `<a href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Mở minh chứng" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline"><span class="material-symbols-outlined text-[13px]">link</span></a>` : ""}
                 </div>
-                ${t.plannedHours ? `<span class="shrink-0 text-[9.5px] font-bold text-slate-400 dark:text-slate-400 whitespace-nowrap">${formatNum(t.plannedHours)}h</span>` : ""}
+                <span class="shrink-0 text-[9px] font-bold text-slate-400 dark:text-slate-400 whitespace-nowrap" title="Độ khó ${cCode} (${cPts} điểm quy đổi)">${cCode}·${cPts}đ${t.plannedHours ? ` · ${formatNum(t.plannedHours)}h` : ""}</span>
             </div>`;
 
-        return `<div class="schedule-task-card cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
+        return `<div data-schedule-task-id="${idEsc}" class="schedule-task-card cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
                 onclick="window.openScheduleTaskModal('${idEsc}')">
                 ${compactTopRow}
                 <div class="flex items-start gap-1">
@@ -1044,9 +1260,12 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
             </div>`;
     }
 
+    const cCodeFull = t.complexity || resolveTaskComplexity("", t.plannedHours, t.category);
+    const cPtsFull = t.complexityPoints || getComplexityPoints(cCodeFull);
     const metaRow = `<div class="flex flex-wrap items-center gap-1">
             <span class="px-1.5 py-0.5 rounded text-[9px] font-bold border ${catStyle.badge}">${escapeHtml(t.category)}</span>
-            ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event)" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100/90 text-rose-700 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-200">#${escapeHtml(linkedCodeClean)}</button>` : ""}
+            <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300" title="Độ khó ${cCodeFull} (${cPtsFull} điểm quy đổi)">${cCodeFull}·${cPtsFull}đ</span>
+            ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event, '${idEsc}')" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100/90 text-rose-700 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-200">#${escapeHtml(linkedCodeClean)}</button>` : ""}
             ${t.source === "Việc phát sinh" ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100/80 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Phát sinh</span>` : ""}
             ${t.plannedQtyRaw ? `<span class="text-[9px] font-bold opacity-75">${escapeHtml(t.plannedQtyRaw)} ${escapeHtml(t.unit || "")}</span>` : ""}
             ${t.plannedHours ? `<span class="text-[9px] font-bold opacity-75">· ${formatNum(t.plannedHours)}h</span>` : ""}
@@ -1059,7 +1278,7 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
             <div class="flex items-center gap-1 min-w-0">${assigneePill}${prioBadge}${statusBtn}${dragHandle}</div>
         </div>`;
 
-    return `<div class="schedule-task-card is-comfortable cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
+    return `<div data-schedule-task-id="${idEsc}" class="schedule-task-card is-comfortable cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
             onclick="window.openScheduleTaskModal('${idEsc}')">
             ${headRow}
             <p class="${mobile ? "text-xs" : "text-[11px] line-clamp-4"} font-bold text-slate-800 dark:text-slate-100 leading-snug mb-1.5 ${isDone ? "line-through text-slate-500 dark:text-slate-400" : ""}">${escapeHtml(t.title)}</p>
@@ -1075,9 +1294,9 @@ function buildWeeklyOrderCardHtml(o, ymd, memberName, canAddForMember, opts = {}
     const dragAttrs = canDragOrder
         ? `data-drag-order-id="${escapeHtml(o.id)}" data-drag-source-ymd="${escapeHtml(ymd)}" data-drag-assignee="${escapeHtml(memberName)}"`
         : "";
-    return `<div class="mb-1.5 ${opts.compact ? "p-1.5" : "p-2"} rounded-xl border border-dashed ${isDone ? "border-emerald-300 bg-emerald-50/40 text-emerald-900 dark:bg-emerald-950/20 dark:text-emerald-200" : "border-rose-300 bg-rose-50/50 text-rose-900 dark:bg-rose-950/25 dark:text-rose-200"} ${canDragOrder ? "schedule-draggable-card" : ""} cursor-pointer hover:shadow-sm transition-all"
+    return `<div data-schedule-order-id="${escapeHtml(o.id)}" class="mb-1.5 ${opts.compact ? "p-1.5" : "p-2"} rounded-xl border border-dashed ${isDone ? "border-emerald-300 bg-emerald-50/40 text-emerald-900 dark:bg-emerald-950/20 dark:text-emerald-200" : "border-rose-300 bg-rose-50/50 text-rose-900 dark:bg-rose-950/25 dark:text-rose-200"} ${canDragOrder ? "schedule-draggable-card" : ""} cursor-pointer hover:shadow-sm transition-all"
             ${dragAttrs}
-            onclick="window.jumpToOrder('${escapeHtml(o.id)}')">
+            onclick="window.jumpToOrderFromSchedule('${escapeHtml(o.id)}', event, '${escapeHtml(ymd)}', '${escapeJsStr(memberName)}')">
             <div class="flex items-center justify-between gap-1 text-[9px] font-black uppercase tracking-wider opacity-75">
                 <span>Đơn #${escapeHtml(o.code || "")}</span>
                 <div class="flex items-center gap-0.5 min-w-0">
@@ -1133,19 +1352,18 @@ export function renderWeeklySchedule() {
     if (f.user !== "all") {
         addCandidate(f.user);
     } else {
-        // Include members with tasks or orders this week, plus Creative/filtered dept users so empty members can receive tasks
+        // Include members with tasks this week, Creative assignees on orders, and Creative department members
         filteredTasks.forEach(t => { if (weekYmds.includes(t.date)) addCandidate(t.assignee); });
         weekYmds.forEach(ymd => {
-            getFilteredOrdersForDate(ymd).forEach(o => getOrderAssignees(o).forEach(addCandidate));
+            getFilteredOrdersForDate(ymd).forEach(o => getOrderAssignees(o).forEach(name => {
+                if (isCreativeDepartment(resolveMemberInfo(name).dept)) addCandidate(name);
+            }));
         });
         (window.allUsersData || []).forEach(u => {
-            const dLower = String(u.dept || u.department || "").toLowerCase();
-            const isCreativeLike = ["creative", "thiết kế", "design", "sản xuất", "marketing", "media"].some(k => dLower.includes(k));
-            if (f.dept !== "all" || isCreativeLike) addCandidate(u.name);
+            if (u.status === "inactive") return;
+            const d = u.dept || u.department || "";
+            if (f.dept !== "all" || isCreativeDepartment(d)) addCandidate(u.name);
         });
-        if (memberSet.size === 0) {
-            (window.allUsersData || []).forEach(u => { if (u.name && u.status !== "inactive") addCandidate(u.name); });
-        }
     }
 
     const members = Array.from(memberSet.values()).sort((a, b) => {
@@ -1203,6 +1421,35 @@ function buildDayAddButtonsHtml(ymd, memberName, d) {
         </div>`;
 }
 
+const DAILY_STANDARD_HOURS = 8;
+
+function buildDailyCapacityStripHtml(dayHours, taskCount) {
+    if (taskCount <= 0 || dayHours <= 0) return "";
+    const overloaded = dayHours > DAILY_STANDARD_HOURS;
+    const goodLoad = !overloaded && dayHours >= 4;
+    const pct = Math.min(100, Math.round((dayHours / DAILY_STANDARD_HOURS) * 100));
+    const barCls = overloaded ? "bg-rose-500" : goodLoad ? "bg-emerald-500" : "bg-sky-400";
+    const txtCls = overloaded
+        ? "text-rose-600 dark:text-rose-400 font-extrabold"
+        : goodLoad
+            ? "text-emerald-700 dark:text-emerald-400 font-bold"
+            : "text-slate-400 dark:text-slate-400 font-bold";
+    const statusTxt = overloaded ? "Quá tải!" : (goodLoad ? "Đủ tải" : "Còn trống");
+    const tip = overloaded
+        ? `Quá tải +${formatNum(round2(dayHours - DAILY_STANDARD_HOURS))}h so với chuẩn 8h/ngày — có thể kéo bớt việc sang ngày còn trống`
+        : `Tải công việc trong ngày: ${formatNum(dayHours)} / ${DAILY_STANDARD_HOURS}h chuẩn`;
+
+    return `<div class="mb-1.5 px-1.5 py-1 rounded-md ${overloaded ? "bg-rose-50/95 dark:bg-rose-950/45 border border-rose-200/80 dark:border-rose-800/60" : "bg-white/75 dark:bg-slate-800/55"}" title="${tip}">
+            <div class="flex items-center justify-between gap-1 text-[9px] leading-none mb-1 ${txtCls}">
+                <span>${formatNum(dayHours)}/${DAILY_STANDARD_HOURS}h</span>
+                <span>${statusTxt}</span>
+            </div>
+            <div class="h-1 rounded-full bg-slate-200/75 dark:bg-slate-700/75 overflow-hidden">
+                <div class="h-full ${barCls} rounded-full" style="width:${pct}%"></div>
+            </div>
+        </div>`;
+}
+
 function renderWeeklyDesktop(ctx) {
     const tableEl = document.getElementById("weeklyScheduleTable");
     const headEl = document.getElementById("weeklyScheduleHead");
@@ -1234,10 +1481,12 @@ function renderWeeklyDesktop(ctx) {
     weekDates.forEach((d, idx) => {
         const ymd = weekYmds[idx];
         const isToday = ymd === todayYMD;
-        const dayCount = filteredTasks.filter(t => t.date === ymd && memberNames.has(t.assignee)).length;
+        const dayMemberTasks = filteredTasks.filter(t => t.date === ymd && memberNames.has(t.assignee));
+        const dayCount = dayMemberTasks.length;
+        const dayTotalHours = round2(dayMemberTasks.reduce((s, t) => s + (t.plannedHours || 0), 0));
         headHtml += `<th scope="col" style="${dayColStyle}" class="schedule-day-th py-2.5 px-2 text-center border-b border-slate-200/80 dark:border-slate-800 ${isToday ? "bg-rose-50 dark:bg-[#2a1220] text-rose-600 dark:text-rose-400" : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"}">
             <div class="text-xs font-black tracking-tight truncate">${dayLabels[idx]}${isToday ? " · Nay" : ""}</div>
-            <div class="text-[10px] font-bold opacity-65 mt-0.5 truncate">${d.getDate()}/${d.getMonth() + 1}${dayCount > 0 ? ` · ${dayCount} việc` : ""}</div>
+            <div class="text-[10px] font-bold opacity-65 mt-0.5 truncate">${d.getDate()}/${d.getMonth() + 1}${dayCount > 0 ? ` · ${dayCount} việc${dayTotalHours > 0 ? ` · ${formatNum(dayTotalHours)}h` : ""}` : ""}</div>
         </th>`;
     });
     headHtml += `</tr>`;
@@ -1295,13 +1544,16 @@ function renderWeeklyDesktop(ctx) {
                 : "";
             const tdBase = `schedule-day-cell ${canAddForMember ? "schedule-drop-cell" : ""} py-2 px-1.5 align-top group/cell ${isToday ? "is-today-col" : ""}`;
 
+            const dayHours = round2(dayTasks.reduce((s, t) => s + (t.plannedHours || 0), 0));
+
             if (isCollapsed) {
                 const total = dayTasks.length + dayOrders.length;
                 const done = dayTasks.filter(t => t.status === "Hoàn thành").length;
+                const over = dayHours > DAILY_STANDARD_HOURS;
                 bodyHtml += `<td class="${tdBase} cursor-pointer text-center" ${dropAttrs} onclick="window.toggleScheduleMemberCollapse('${nameJs}')" title="Bấm để mở rộng">
                     ${total === 0
                         ? `<span class="text-slate-300 dark:text-slate-600 text-[10px]">—</span>`
-                        : `<span class="inline-block px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold">${total} việc${done ? ` · ${done} xong` : ""}</span>`}
+                        : `<span class="inline-block px-1.5 py-0.5 rounded-md ${over ? "bg-rose-50 dark:bg-rose-950/50 border-rose-200 text-rose-700 dark:text-rose-300" : "bg-white dark:bg-slate-800 border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300"} border text-[10px] font-bold">${total} việc${dayHours > 0 ? ` · ${formatNum(dayHours)}h` : ""}${done ? ` (${done}✓)` : ""}</span>`}
                     ${canAddForMember ? `<div class="schedule-drop-badge" aria-hidden="true"><span class="material-symbols-outlined text-[13px]">move_down</span><span class="schedule-drop-badge-text">Thả vào ${escapeHtml(dropLabel)}</span></div>` : ""}
                 </td>`;
                 return;
@@ -1324,7 +1576,7 @@ function renderWeeklyDesktop(ctx) {
                 : orderedTasks;
             const hiddenCount = orderedTasks.length - visibleTasks.length;
 
-            let cellCards = "";
+            let cellCards = buildDailyCapacityStripHtml(dayHours, dayTasks.length);
             visibleTasks.forEach(t => { cellCards += buildWeeklyTaskCardHtml(t, todayYMD, { compact }); });
             if (canCollapseOverflow) {
                 const cellKeyJs = escapeJsStr(cellKey);
@@ -1541,13 +1793,14 @@ export function renderMonthlyCalendar() {
                     </button>`
                 : "";
             itemsHtml += `
-                <div role="button" tabindex="0" ${dragAttrs}
+                <div role="button" tabindex="0" data-schedule-task-id="${idEsc}" ${dragAttrs}
                     onclick="window.openScheduleTaskModal('${idEsc}')"
                     onkeydown="if(event.key==='Enter'||event.key===' '){if(event.target===this){event.preventDefault();window.openScheduleTaskModal('${idEsc}')}}"
                     title="${escapeHtml(t.title)}"
                     class="w-full mb-1 pr-1 rounded-lg border-l-2 text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer hover:brightness-95 transition-all ${style.card} ${isDone ? "opacity-75" : ""} ${!mobile && monthEditable ? "schedule-draggable-card" : ""}">
                     ${leadHtml}
                     <span class="flex-1 min-w-0 text-left truncate py-1 ${isDone ? "line-through opacity-80" : ""}">${escapeHtml(shortOwner + t.title)}</span>
+                    ${t.linkedOrderCode ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(String(t.linkedOrderCode).replace(/^#/, "").trim())}', event, '${idEsc}')" title="Mở đơn #${escapeHtml(String(t.linkedOrderCode).replace(/^#/, "").trim())}" class="px-1 py-0.5 rounded bg-rose-100/90 dark:bg-rose-950/70 text-rose-700 dark:text-rose-200 text-[8.5px] font-black shrink-0 hover:bg-rose-200">#${escapeHtml(String(t.linkedOrderCode).replace(/^#/, "").trim())}</button>` : ""}
                     ${dragHandle}
                 </div>`;
         });
@@ -1555,7 +1808,7 @@ export function renderMonthlyCalendar() {
         dayOrders.forEach(o => {
             const dot = o.status === "Hoàn thành" ? "bg-emerald-500" : "bg-rose-500";
             itemsHtml += `
-                <button type="button" onclick="window.jumpToOrder('${escapeHtml(o.id)}')"
+                <button type="button" data-schedule-order-id="${escapeHtml(o.id)}" onclick="window.jumpToOrderFromSchedule('${escapeHtml(o.id)}', event, '${ymd}')"
                     class="w-full text-left mb-1 px-2 py-1 rounded-lg bg-slate-100/80 dark:bg-slate-800 border-l-2 border-rose-400 text-[10px] font-bold text-slate-600 dark:text-slate-300 flex items-center gap-1.5 hover:bg-slate-200/70 transition-all">
                     <span class="w-1.5 h-1.5 rounded-full ${dot} shrink-0"></span>
                     <span class="truncate">#${escapeHtml(o.code || "")}: ${escapeHtml(o.title || "")}</span>
@@ -1668,7 +1921,9 @@ export function renderListSchedule() {
         const linkHref = safeUrl(t.resultLink);
         const isDone = t.status === "Hoàn thành";
 
-        return `<tr class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800 transition-colors ${overdue ? "bg-rose-50/30 dark:bg-rose-950/15" : ""}">
+        const linkedCodeClean = String(t.linkedOrderCode || "").replace(/^#/, "").trim();
+
+        return `<tr data-schedule-task-id="${escapeHtml(t.id)}" class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800 transition-colors ${overdue ? "bg-rose-50/30 dark:bg-rose-950/15" : ""}">
             <th scope="row" class="py-3 px-4 text-left align-top whitespace-nowrap border-r border-slate-100 dark:border-slate-800">
                 <div class="text-xs font-black text-slate-800 dark:text-slate-100">${escapeHtml(formatDisplayDate(t.date))}</div>
                 <div class="text-[10px] font-bold text-slate-400">${escapeHtml(getWeekdayLabel(t.date))} · ${escapeHtml(t.timeSlot)}</div>
@@ -1687,7 +1942,10 @@ export function renderListSchedule() {
                 <div class="text-[10px] text-slate-400">${escapeHtml(t.department)}</div>
             </td>
             <td class="py-3 px-3 align-top whitespace-nowrap">
-                <span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${(CATEGORY_COLORS[t.category] || CATEGORY_COLORS["Khác"]).badge}">${escapeHtml(t.category)}</span>
+                <div class="flex items-center gap-1 flex-wrap">
+                    <span class="px-2 py-0.5 rounded-md text-[10px] font-bold border ${(CATEGORY_COLORS[t.category] || CATEGORY_COLORS["Khác"]).badge}">${escapeHtml(t.category)}</span>
+                    ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event, '${escapeHtml(t.id)}')" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[10px] font-black bg-rose-50 text-rose-700 border border-rose-200/80 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200">#${escapeHtml(linkedCodeClean)}</button>` : ""}
+                </div>
                 <div class="text-[10px] mt-1 font-semibold ${t.source === "Việc phát sinh" ? "text-amber-600 dark:text-amber-400" : "text-slate-400"}">${escapeHtml(t.source)}</div>
             </td>
             <td class="py-3 px-3 align-top whitespace-nowrap text-xs">
@@ -1786,6 +2044,8 @@ function computeTaskMetrics(tasks, todayYMD, plus7YMD) {
     let actualHours = 0;
     let plannedQty = 0;
     let actualQty = 0;
+    let plannedPoints = 0;
+    let earnedPoints = 0;
     let unplanned = 0;
     let approvedOk = 0;
     let needsFix = 0;
@@ -1808,6 +2068,10 @@ function computeTaskMetrics(tasks, todayYMD, plus7YMD) {
         plannedQty += t.plannedQty || 0;
         actualQty += t.actualQty || 0;
 
+        const pts = t.complexityPoints || getComplexityPoints(resolveTaskComplexity(t.complexity, t.plannedHours, t.category));
+        plannedPoints += pts;
+        if (t.status === "Hoàn thành") earnedPoints += pts;
+
         if (t.source === "Việc phát sinh") unplanned++;
         if (t.approvalStatus === "Đạt") approvedOk++;
         else if (t.approvalStatus === "Cần sửa lại") needsFix++;
@@ -1817,6 +2081,7 @@ function computeTaskMetrics(tasks, todayYMD, plus7YMD) {
     const total = tasks.length;
     const completionRate = total > 0 ? Math.round((completed / total) * 100) : 0;
     const unplannedRate = total > 0 ? Math.round((unplanned / total) * 100) : 0;
+    const pointsRate = plannedPoints > 0 ? Math.round((earnedPoints / plannedPoints) * 100) : 0;
 
     return {
         total,
@@ -1835,6 +2100,9 @@ function computeTaskMetrics(tasks, todayYMD, plus7YMD) {
         hoursDiff: round2(actualHours - plannedHours),
         plannedQty: round2(plannedQty),
         actualQty: round2(actualQty),
+        plannedPoints,
+        earnedPoints,
+        pointsRate,
         unplanned,
         unplannedRate,
         approvedOk,
@@ -1897,8 +2165,7 @@ function renderSummaryAndMemberMeasurement() {
     setText("kpiHoursDiff", `Chênh lệch (TT − DK): ${diffSign}${formatNum(summary.hoursDiff)} giờ`);
 
     setText("kpiQtySummary", `${formatNum(summary.actualQty)} / ${formatNum(summary.plannedQty)}`);
-    const qtyRate = summary.plannedQty > 0 ? Math.round((summary.actualQty / summary.plannedQty) * 100) : 0;
-    setText("kpiQtyDetail", `Tỷ lệ sản lượng đạt: ${qtyRate}%`);
+    setText("kpiQtyDetail", `Điểm QĐ (Đạt/KH): ${summary.earnedPoints} / ${summary.plannedPoints}đ (${summary.pointsRate}%)`);
 
     setText("kpiApprovalSummary", `${summary.approvedOk} / ${summary.needsFix}`);
     setText("kpiBlockerBadge", `Vướng mắc cần hỗ trợ: ${summary.blockers} việc`);
@@ -1931,7 +2198,7 @@ function renderSummaryAndMemberMeasurement() {
     const tbody = document.getElementById("memberMeasurementBody");
     if (tbody) {
         if (memberRows.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="13" class="py-12 text-center text-slate-400 text-xs font-bold uppercase tracking-widest">Chưa có dữ liệu thành viên trong kỳ</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="14" class="py-12 text-center text-slate-400 text-xs font-bold uppercase tracking-widest">Chưa có dữ liệu thành viên trong kỳ</td></tr>`;
         } else {
             tbody.innerHTML = memberRows.map(m => {
                 const rating = getMemberRatingBadge(m);
@@ -1972,6 +2239,11 @@ function renderSummaryAndMemberMeasurement() {
                     </td>
                     <td class="py-3.5 px-3 text-center text-xs font-bold whitespace-nowrap text-slate-700 dark:text-slate-300">
                         ${formatNum(m.plannedQty)} / ${formatNum(m.actualQty)}
+                    </td>
+                    <td class="py-3.5 px-3 text-center text-xs font-black whitespace-nowrap">
+                        <span class="text-indigo-600 dark:text-indigo-400">${m.earnedPoints}</span>
+                        <span class="text-slate-300 mx-0.5">/</span>
+                        <span class="text-slate-500 dark:text-slate-400">${m.plannedPoints}đ</span>
                     </td>
                     <td class="py-3.5 px-3 text-center text-xs font-bold text-amber-600 dark:text-amber-400">${m.unplannedRate}%</td>
                     <td class="py-3.5 px-3 text-center text-xs font-bold whitespace-nowrap">
@@ -2134,9 +2406,132 @@ function renderDeptPerformance() {
 
 let _secondaryReportsRaf = null;
 
+function getUnscheduledCreativeOrders() {
+    const f = getFilterState();
+    if (f.source === "tasks") return [];
+    const closedStatuses = new Set(["Hoàn thành", "Hủy", "Từ chối"]);
+    const scheduledCodes = new Set(
+        state.tasks
+            .map(t => String(t.linkedOrderCode || "").replace(/^#/, "").trim().toUpperCase())
+            .filter(Boolean)
+    );
+    const normFn = window._normalizeDateToYMD || normalizeDateYMD;
+    const meCanon = canonicalName(getCurrentUser().name);
+    const canManage = canManageAll();
+
+    return (window.allOrdersData || [])
+        .filter(o => {
+            if (!o || closedStatuses.has(o.status)) return false;
+            const codeClean = String(o.code || "").replace(/^#/, "").trim().toUpperCase();
+            if (!codeClean || scheduledCodes.has(codeClean)) return false;
+
+            const assignees = getOrderAssignees(o);
+            const hasCreativeAssignee = assignees.some(a => isCreativeDepartment(resolveMemberInfo(a).dept));
+            if (!hasCreativeAssignee && !isCreativeDepartment(o.department) && assignees.length === 0) {
+                return false;
+            }
+            if (f.user !== "all" && !assignees.includes(canonicalName(f.user))) return false;
+            if (!canManage && meCanon && assignees.length > 0 && !assignees.includes(meCanon)) return false;
+            if (f.search) {
+                const hay = `${o.code || ""} ${o.title || ""} ${o.content || ""}`.toLowerCase();
+                if (!hay.includes(f.search)) return false;
+            }
+            return true;
+        })
+        .sort((a, b) => {
+            const da = normFn(a.deadline) || normFn(a.deployDate) || "9999-99-99";
+            const db = normFn(b.deadline) || normFn(b.deployDate) || "9999-99-99";
+            return da.localeCompare(db);
+        });
+}
+
+export function toggleUnscheduledInbox() {
+    state.inboxExpanded = !state.inboxExpanded;
+    renderUnscheduledOrdersInbox();
+}
+
+export function renderUnscheduledOrdersInbox() {
+    const el = document.getElementById("unscheduledOrdersInbox");
+    if (!el) return;
+    if (!canCreateOwn()) {
+        el.classList.add("hidden");
+        el.innerHTML = "";
+        return;
+    }
+
+    const list = getUnscheduledCreativeOrders();
+    if (list.length === 0) {
+        el.classList.add("hidden");
+        el.innerHTML = "";
+        return;
+    }
+
+    el.classList.remove("hidden");
+    const todayYMD = toYMD(new Date());
+    const normFn = window._normalizeDateToYMD || normalizeDateYMD;
+    const previewPills = list.slice(0, 3).map(o =>
+        `<span class="hidden sm:inline-block px-1.5 py-0.5 rounded bg-white/90 dark:bg-slate-800 border border-amber-200 dark:border-amber-700 text-[9.5px] font-black text-primary">#${escapeHtml(o.code || "")}</span>`
+    ).join("");
+
+    let trayHtml = "";
+    if (state.inboxExpanded) {
+        const defaultAssignee = canonicalName(getCurrentUser().name);
+        trayHtml = `<div class="no-scrollbar flex items-stretch gap-2.5 overflow-x-auto px-3.5 pb-3 pt-1">
+            ${list.slice(0, 30).map(o => {
+                const assignees = getOrderAssignees(o).filter(a => isCreativeDepartment(resolveMemberInfo(a).dept));
+                const primaryAssignee = assignees[0] || getOrderAssignees(o)[0] || defaultAssignee;
+                const dlYmd = normFn(o.deadline) || normFn(o.deployDate) || "";
+                const dlLate = Boolean(dlYmd && dlYmd < todayYMD);
+                const targetDate = dlYmd && dlYmd >= todayYMD ? dlYmd : todayYMD;
+                return `<div class="schedule-draggable-card shrink-0 w-[232px] p-2.5 rounded-xl bg-white dark:bg-slate-800 border border-amber-200/90 dark:border-slate-700 shadow-sm hover:border-primary/50 transition-all flex flex-col justify-between cursor-pointer"
+                        data-drag-order-id="${escapeHtml(o.id)}"
+                        data-drag-assignee="${escapeHtml(primaryAssignee)}"
+                        onclick="window.jumpToOrderFromSchedule('${escapeHtml(o.id)}', event, '', '${escapeJsStr(primaryAssignee)}')">
+                        <div>
+                            <div class="flex items-center justify-between gap-1 mb-1">
+                                <span class="text-[10px] font-black text-primary">#${escapeHtml(o.code || "")}</span>
+                                <div class="flex items-center gap-1">
+                                    ${dlYmd ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold ${dlLate ? "bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300" : "bg-slate-100 text-slate-600 dark:bg-slate-700 dark:text-slate-300"}">Hạn ${escapeHtml(formatDisplayDate(dlYmd).slice(0, 5))}</span>` : ""}
+                                    <span class="schedule-drag-handle shrink-0" data-drag-handle="1" title="Kéo thả vào ngày trên lịch" onclick="event.stopPropagation()">
+                                        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">drag_indicator</span>
+                                    </span>
+                                </div>
+                            </div>
+                            <p class="schedule-card-title-compact text-[11px] font-bold text-slate-800 dark:text-slate-100 leading-snug">${escapeHtml(o.title || "")}</p>
+                        </div>
+                        <div class="flex items-center justify-between gap-1.5 mt-2 pt-1.5 border-t border-slate-100 dark:border-slate-700/70">
+                            <span class="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 truncate">${escapeHtml(primaryAssignee || "Chưa gán")}</span>
+                            <button type="button" onclick="window.openScheduleFromOrder('${escapeHtml(o.id)}', '${targetDate}', '${escapeJsStr(primaryAssignee)}', event)"
+                                class="px-2 py-0.5 rounded-md bg-rose-50 dark:bg-rose-950/60 text-primary hover:bg-primary hover:text-white text-[9.5px] font-black transition-colors shrink-0">
+                                + Lên lịch
+                            </button>
+                        </div>
+                    </div>`;
+            }).join("")}
+        </div>`;
+    }
+
+    el.innerHTML = `<div class="px-3.5 sm:px-5 py-2 flex flex-wrap items-center justify-between gap-2">
+            <div class="flex items-center gap-2 min-w-0">
+                <span class="material-symbols-outlined text-[18px] text-amber-600 dark:text-amber-400 shrink-0" aria-hidden="true">assignment_late</span>
+                <span class="text-xs font-extrabold text-amber-900 dark:text-amber-200">
+                    Có <span class="text-primary">${list.length} đơn hàng</span> Creative đang mở chưa lên lịch làm việc
+                </span>
+                <div class="flex items-center gap-1">${previewPills}</div>
+            </div>
+            <button type="button" onclick="window.toggleUnscheduledInbox()" aria-expanded="${state.inboxExpanded ? "true" : "false"}"
+                class="px-3 py-1 rounded-lg bg-white dark:bg-slate-800 border border-amber-300/80 dark:border-amber-700 text-[10.5px] font-black text-amber-800 dark:text-amber-200 hover:border-primary hover:text-primary transition-colors inline-flex items-center gap-1 shrink-0">
+                ${state.inboxExpanded ? "Thu gọn khay" : "Mở khay kéo thả vào lịch"}
+                <span class="material-symbols-outlined text-[15px]" aria-hidden="true">${state.inboxExpanded ? "expand_less" : "expand_more"}</span>
+            </button>
+        </div>
+        ${trayHtml}`;
+}
+
 export function renderReports() {
     refreshScheduleFilters();
     updateMobileFilterBadge();
+    renderUnscheduledOrdersInbox();
     switchScheduleView(state.currentView);
     // Các khối thống kê KPI phía dưới màn hình: dời sang frame kế tiếp để lịch chính hiện ngay khi click
     if (_secondaryReportsRaf) cancelAnimationFrame(_secondaryReportsRaf);
@@ -2225,6 +2620,10 @@ export function openScheduleTaskModal(taskId = null, prefill = {}) {
     const canManage = canManageAll();
     const task = taskId ? state.tasks.find(t => t.id === taskId) : null;
     const isCreate = !task;
+    if (isCreate && !canCreateOwn()) {
+        showToast("Chỉ dành cho Creative", "Chỉ thành viên thuộc phòng Creative mới được thêm lịch làm việc.", "lock", "warning");
+        return;
+    }
     const editable = isCreate ? canCreateOwn() : canEditTask(task);
 
     document.getElementById("scheduleTaskDialogTitle").textContent = isCreate
@@ -2295,6 +2694,12 @@ export function openScheduleTaskModal(taskId = null, prefill = {}) {
     if (plannedHoursEl) {
         plannedHoursEl.value = initPlannedHours;
         plannedHoursEl.dataset.auto = initPlannedHours ? "0" : "1";
+    }
+    const complexityEl = document.getElementById("taskComplexity");
+    if (complexityEl) {
+        const initComplexity = task?.complexity || prefill.complexity || resolveTaskComplexity("", initPlannedHours, targetCat);
+        complexityEl.value = initComplexity;
+        complexityEl.dataset.auto = task?.complexity ? "0" : "1";
     }
     document.getElementById("taskPlannedQty").value = task?.plannedQtyRaw || "";
     document.getElementById("taskUnit").value = task?.unit || "Việc";
@@ -2396,7 +2801,7 @@ export async function saveScheduleTask(event, keepOpen = false) {
             return;
         }
     } else if (!canCreateOwn()) {
-        showToast("Từ chối!", "Bạn không có quyền thêm công việc mới.", "block", "error");
+        showToast("Chỉ dành cho Creative", "Chỉ thành viên thuộc phòng Creative mới được thêm lịch làm việc.", "lock", "warning");
         return;
     }
 
@@ -2411,6 +2816,10 @@ export async function saveScheduleTask(event, keepOpen = false) {
         ? document.getElementById("taskAssignee").value
         : canonicalName(me.name);
     const assigneeInfo = resolveMemberInfo(rawAssignee);
+    if (!editId && (window.allUsersData || []).length > 0 && !isCreativeDepartment(assigneeInfo.dept) && String(me.role || "").toLowerCase() !== "admin") {
+        showToast("Chỉ dành cho Creative", `Nhân sự "${assigneeInfo.name}" không thuộc phòng Creative.`, "warning", "warning");
+        return;
+    }
 
     const status = document.getElementById("taskStatus").value;
     let progress = Number(document.getElementById("taskProgress").value || 0);
@@ -2428,6 +2837,13 @@ export async function saveScheduleTask(event, keepOpen = false) {
     const actualHours = parseHours(document.getElementById("taskActualHours").value);
     const plannedQtyRaw = document.getElementById("taskPlannedQty").value.trim();
     const actualQtyRaw = document.getElementById("taskActualQty").value.trim();
+    const selectedCategory = document.getElementById("taskCategory").value;
+    const complexity = resolveTaskComplexity(
+        document.getElementById("taskComplexity")?.value,
+        plannedHours,
+        selectedCategory
+    );
+    const complexityPoints = getComplexityPoints(complexity);
 
     const basePayload = {
         date,
@@ -2437,7 +2853,9 @@ export async function saveScheduleTask(event, keepOpen = false) {
         department: assigneeInfo.dept,
         approver: document.getElementById("taskApprover").value.trim(),
         title,
-        category: document.getElementById("taskCategory").value,
+        category: selectedCategory,
+        complexity,
+        complexityPoints,
         source: document.getElementById("taskSource").value,
         timeSlot: parseTimeSlotInfo(document.getElementById("taskTimeSlot").value).normalized || document.getElementById("taskTimeSlot").value.trim() || "Linh hoạt",
         deadline: document.getElementById("taskDeadline").value || "",
@@ -2849,6 +3267,8 @@ export async function confirmDeferTask() {
             approver: task.approver || "",
             title: task.title,
             category: task.category || "Khác",
+            complexity: task.complexity || resolveTaskComplexity("", task.plannedHours, task.category),
+            complexityPoints: task.complexityPoints || getComplexityPoints(resolveTaskComplexity(task.complexity, task.plannedHours, task.category)),
             source: task.source || "Trong KH tháng",
             timeSlot: task.timeSlot || "Linh hoạt",
             deadline: task.deadline || "",
@@ -2946,10 +3366,10 @@ export function openMemberScorecard(rawName) {
         const tiles = [
             { label: "Tổng việc", val: m.total, sub: `Xong ${m.completed} · Làm ${m.inProgress}` },
             { label: "% Hoàn thành", val: `${m.completionRate}%`, sub: `Phát sinh ${m.unplanned} việc (${m.unplannedRate}%)` },
+            { label: "Điểm QĐ (S–XL)", val: `${m.earnedPoints} / ${m.plannedPoints}đ`, sub: `Đạt ${m.pointsRate}% trọng số độ khó` },
             { label: "Kỷ luật Deadline", val: `${m.onTime} / ${m.late}`, sub: `Quá hạn: ${m.overdue} việc` },
             { label: "Giờ công (TT / DK)", val: `${formatNum(m.actualHours)} / ${formatNum(m.plannedHours)}h`, sub: `Lệch ${m.hoursDiff > 0 ? "+" : ""}${formatNum(m.hoursDiff)}h` },
-            { label: "Sản lượng (TT / KH)", val: `${formatNum(m.actualQty)} / ${formatNum(m.plannedQty)}`, sub: `Nghiệm thu Đạt: ${m.approvedOk}` },
-            { label: "Vướng mắc / Sửa lại", val: `${m.blockers} / ${m.needsFix}`, sub: m.blockers > 0 ? "Cần hỗ trợ tháo gỡ" : "Không có vướng mắc" }
+            { label: "Sản lượng & Duyệt", val: `${formatNum(m.actualQty)} / ${formatNum(m.plannedQty)}`, sub: `Đạt: ${m.approvedOk} · Sửa: ${m.needsFix} · Vướng: ${m.blockers}` }
         ];
         kpiGrid.innerHTML = tiles.map(tile => `
             <div class="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-800/70 border border-slate-100 dark:border-slate-700">
@@ -3105,14 +3525,16 @@ export function exportScheduleExcel() {
     const memberHeaders = [
         "Thành viên", "Tổng việc", "Hoàn thành", "Đang làm", "Chưa bắt đầu",
         "Quá hạn chưa xong", "Đúng hạn", "Trễ hạn", "% hoàn thành",
-        "Giờ dự kiến", "Giờ thực tế", "Chênh lệch giờ", "SL kế hoạch", "SL thực tế"
+        "Giờ dự kiến", "Giờ thực tế", "Chênh lệch giờ", "SL kế hoạch", "SL thực tế",
+        "Điểm QĐ kế hoạch", "Điểm QĐ đạt"
     ];
     const memberRows = memberNames.map(name => {
         const m = computeTaskMetrics(tasks.filter(t => canonicalName(t.assignee) === name), todayYMD, plus7YMD);
         return [
             name, m.total, m.completed, m.inProgress, m.notStarted,
             m.overdue, m.onTime, m.late, `${m.completionRate}%`,
-            m.plannedHours, m.actualHours, m.hoursDiff, m.plannedQty, m.actualQty
+            m.plannedHours, m.actualHours, m.hoursDiff, m.plannedQty, m.actualQty,
+            m.plannedPoints, m.earnedPoints
         ];
     });
 
@@ -3129,7 +3551,7 @@ export function exportScheduleExcel() {
 
 export function triggerScheduleExcelImport() {
     if (!canCreateOwn()) {
-        showToast("Từ chối", "Bạn không có quyền nhập công việc.", "block", "error");
+        showToast("Chỉ dành cho Creative", "Chỉ thành viên thuộc phòng Creative mới được nhập lịch làm việc.", "lock", "warning");
         return;
     }
     document.getElementById("scheduleExcelInput")?.click();
@@ -3243,14 +3665,19 @@ const bulkState = {
 
 function makeEmptyBulkRow(overrides = {}) {
     const rawSlot = overrides.timeSlot && overrides.timeSlot !== "Linh hoạt" ? overrides.timeSlot : "";
+    const cat = overrides.category || "Hình ảnh AI";
+    const initHrs = overrides.plannedHours ?? "";
+    const initComplexity = overrides.complexity || resolveTaskComplexity("", initHrs, cat);
     return {
         uid: bulkState.nextUid++,
         date: overrides.date || bulkState.targetDate || toYMD(new Date()),
         timeSlot: rawSlot,
         title: overrides.title || "",
-        category: overrides.category || "Hình ảnh AI",
+        category: cat,
         priority: overrides.priority || "Trung bình",
-        plannedHours: overrides.plannedHours ?? "",
+        complexity: initComplexity,
+        complexityAuto: overrides.complexity === undefined,
+        plannedHours: initHrs,
         hoursAuto: overrides.hoursAuto ?? (overrides.plannedHours === undefined || overrides.plannedHours === ""),
         plannedQtyRaw: overrides.plannedQtyRaw || "",
         unit: overrides.unit || "Ảnh",
@@ -3291,11 +3718,15 @@ function updateBulkFooterSummary() {
         validRows.reduce((s, r) => s + parseHours(r.plannedHours), 0) * repeatMultiplier * memberMultiplier
     );
 
+    const totalPoints = validRows.reduce(
+        (s, r) => s + getComplexityPoints(resolveTaskComplexity(r.complexity, parseHours(r.plannedHours), r.category)),
+        0
+    ) * repeatMultiplier * memberMultiplier;
     const totalQty = round2(
         validRows.reduce((s, r) => s + parseQty(r.plannedQtyRaw), 0) * repeatMultiplier * memberMultiplier
     );
     const qtyPart = totalQty > 0 ? ` · Tổng SL: ${formatNum(totalQty)}` : "";
-    summaryEl.textContent = `Sẽ tạo: ${totalTasks} công việc · Tổng ${formatNum(totalHours)} giờ dự kiến${qtyPart}`;
+    summaryEl.textContent = `Sẽ tạo: ${totalTasks} công việc · Tổng ${formatNum(totalHours)} giờ DK · ${totalPoints} điểm QĐ${qtyPart}`;
 }
 
 function renderBulkRepeatAndWeekUI() {
@@ -3377,7 +3808,8 @@ function renderBulkDraftTable() {
         <th scope="col" class="py-2.5 px-2 min-w-[148px] w-[155px] whitespace-nowrap">Khung giờ</th>
         <th scope="col" class="py-2.5 px-2 min-w-[260px] whitespace-nowrap">Tên công việc *</th>
         <th scope="col" class="py-2.5 px-2 min-w-[155px] w-[165px] whitespace-nowrap">Hạng mục</th>
-        <th scope="col" class="py-2.5 px-2 min-w-[136px] w-[140px] whitespace-nowrap">Ưu tiên</th>
+        <th scope="col" class="py-2.5 px-2 min-w-[116px] w-[124px] whitespace-nowrap">Ưu tiên</th>
+        <th scope="col" class="py-2.5 px-2 min-w-[98px] w-[104px] whitespace-nowrap" title="Độ khó công việc (S=1đ, M=2đ, L=4đ, XL=8đ)">Độ khó</th>
         <th scope="col" class="py-2.5 px-2 min-w-[92px] w-24 whitespace-nowrap">Giờ DK</th>
         <th scope="col" class="py-2.5 px-2 min-w-[96px] w-24 whitespace-nowrap">SL KH</th>
         <th scope="col" class="py-2.5 px-2 min-w-[125px] w-[135px] whitespace-nowrap">Đơn vị</th>
@@ -3411,6 +3843,11 @@ function renderBulkDraftTable() {
             <td class="py-1.5 px-1.5">
                 <select data-field="priority" aria-label="Ưu tiên dòng ${idx + 1}" class="bulk-grid-input">
                     ${SCHEDULE_PRIORITIES.map(p => `<option value="${escapeHtml(p)}" ${r.priority === p ? "selected" : ""}>${escapeHtml(p)}</option>`).join("")}
+                </select>
+            </td>
+            <td class="py-1.5 px-1.5">
+                <select data-field="complexity" aria-label="Độ khó dòng ${idx + 1}" class="bulk-grid-input">
+                    ${SCHEDULE_COMPLEXITIES.map(c => `<option value="${c.code}" ${(r.complexity || "M") === c.code ? "selected" : ""}>${escapeHtml(c.shortLabel)}</option>`).join("")}
                 </select>
             </td>
             <td class="py-1.5 px-1.5">
@@ -3522,7 +3959,7 @@ function appendParsedOrPickedRows(newRows) {
 
 export function openBulkScheduleModal(opts = {}) {
     if (!canCreateOwn()) {
-        showToast("Từ chối", "Bạn không có quyền thêm công việc vào lịch.", "block", "error");
+        showToast("Chỉ dành cho Creative", "Chỉ thành viên thuộc phòng Creative mới được thêm lịch làm việc.", "lock", "warning");
         return;
     }
     initNativeDialogs();
@@ -3771,7 +4208,7 @@ function insertSelectedOrdersToBulk() {
 
 export async function submitBulkScheduleTasks() {
     if (!canCreateOwn()) {
-        showToast("Từ chối", "Bạn không có quyền thêm công việc mới.", "block", "error");
+        showToast("Chỉ dành cho Creative", "Chỉ thành viên thuộc phòng Creative mới được thêm lịch làm việc.", "lock", "warning");
         return;
     }
 
@@ -3806,6 +4243,9 @@ export async function submitBulkScheduleTasks() {
         validRows.forEach(r => {
             const datesForRow = bulkState.mode === "week" ? [r.date || bulkState.weekAnchor] : repeatDates;
             const plannedHours = parseHours(r.plannedHours);
+            const rowCat = r.category || "Hình ảnh AI";
+            const rowComplexity = resolveTaskComplexity(r.complexity, plannedHours, rowCat);
+            const rowPoints = getComplexityPoints(rowComplexity);
             const plannedQtyRaw = String(r.plannedQtyRaw || "").trim();
             const desc = String(r.description || "").trim();
             const urlMatch = desc.match(/https?:\/\/\S+/);
@@ -3819,7 +4259,9 @@ export async function submitBulkScheduleTasks() {
                     department: info.dept,
                     approver,
                     title: String(r.title).trim(),
-                    category: r.category || "Hình ảnh AI",
+                    category: rowCat,
+                    complexity: rowComplexity,
+                    complexityPoints: rowPoints,
                     source: defaultSource,
                     timeSlot: parseTimeSlotInfo(r.timeSlot).normalized || String(r.timeSlot || "").trim() || "Linh hoạt",
                     deadline: "",
@@ -4012,6 +4454,18 @@ function bindScheduleUIEvents() {
         return { normalized: info.normalized, nextHours, nextAuto };
     };
 
+    const syncSingleComplexityAuto = () => {
+        const compEl = document.getElementById("taskComplexity");
+        if (!compEl || compEl.dataset.auto !== "1") return;
+        const hrs = parseHours(document.getElementById("taskPlannedHours")?.value);
+        const cat = document.getElementById("taskCategory")?.value || "";
+        compEl.value = inferComplexityFromHours(hrs, cat);
+    };
+    document.getElementById("taskComplexity")?.addEventListener("change", (e) => {
+        e.target.dataset.auto = "0";
+    });
+    document.getElementById("taskCategory")?.addEventListener("change", syncSingleComplexityAuto);
+
     const singleSlotEl = document.getElementById("taskTimeSlot");
     const syncSingleTimeSlot = (e) => {
         const plannedEl = document.getElementById("taskPlannedHours");
@@ -4028,6 +4482,7 @@ function bindScheduleUIEvents() {
             plannedEl.value = nextHours;
         }
         plannedEl.dataset.auto = nextAuto ? "1" : "0";
+        syncSingleComplexityAuto();
         updateHoursDiffHint();
     };
     singleSlotEl?.addEventListener("input", syncSingleTimeSlot);
@@ -4035,6 +4490,7 @@ function bindScheduleUIEvents() {
 
     document.getElementById("taskPlannedHours")?.addEventListener("input", (e) => {
         e.target.dataset.auto = e.target.value.trim() === "" ? "1" : "0";
+        syncSingleComplexityAuto();
         updateHoursDiffHint();
     });
     document.getElementById("taskActualHours")?.addEventListener("input", updateHoursDiffHint);
@@ -4208,9 +4664,17 @@ function bindScheduleUIEvents() {
             const row = bulkState.rows[idx];
             if (!row) return;
 
-            if (field === "plannedHours") {
+            if (field === "complexity") {
+                row.complexity = target.value;
+                row.complexityAuto = false;
+            } else if (field === "plannedHours") {
                 row.plannedHours = target.value;
                 row.hoursAuto = String(target.value).trim() === "";
+                if (row.complexityAuto) {
+                    row.complexity = inferComplexityFromHours(parseHours(row.plannedHours), row.category);
+                    const cSel = tr.querySelector('select[data-field="complexity"]');
+                    if (cSel) cSel.value = row.complexity;
+                }
             } else if (field === "timeSlot") {
                 const { normalized, nextHours, nextAuto } = computeSlotSync(
                     target.value,
@@ -4227,8 +4691,18 @@ function bindScheduleUIEvents() {
                 if (hrsInput && String(hrsInput.value) !== String(nextHours)) {
                     hrsInput.value = nextHours;
                 }
+                if (row.complexityAuto) {
+                    row.complexity = inferComplexityFromHours(parseHours(nextHours), row.category);
+                    const cSel = tr.querySelector('select[data-field="complexity"]');
+                    if (cSel) cSel.value = row.complexity;
+                }
             } else {
                 row[field] = target.value;
+                if (field === "category" && row.complexityAuto) {
+                    row.complexity = inferComplexityFromHours(parseHours(row.plannedHours), row.category);
+                    const cSel = tr.querySelector('select[data-field="complexity"]');
+                    if (cSel) cSel.value = row.complexity;
+                }
             }
             updateBulkFooterSummary();
         };
@@ -4713,7 +5187,7 @@ function initScheduleDragAndDrop() {
         });
     };
 
-    ["weeklyScheduleContainer", "monthlyCalendarContainer"].forEach(id => {
+    ["unscheduledOrdersInbox", "weeklyScheduleContainer", "monthlyCalendarContainer"].forEach(id => {
         const container = document.getElementById(id);
         if (!container) return;
         container.addEventListener("pointerdown", onContainerPointerDown);
@@ -4738,6 +5212,12 @@ window.renderMonthlyCalendar = renderMonthlyCalendar;
 window.renderListSchedule = renderListSchedule;
 window.renderCategoryStats = renderCategoryStats;
 window.renderReports = renderReports;
+window.renderUnscheduledOrdersInbox = renderUnscheduledOrdersInbox;
+window.toggleUnscheduledInbox = toggleUnscheduledInbox;
+window.isCurrentUserCreativeOrAdmin = isCurrentUserCreativeOrAdmin;
+window.returnToScheduleFromOrder = returnToScheduleFromOrder;
+window.clearScheduleReturnContext = clearScheduleReturnContext;
+window.jumpToOrderFromSchedule = jumpToOrderFromSchedule;
 window.changeWeek = changeWeek;
 window.changeMonth = changeMonth;
 window.navigateSchedulePeriod = navigateSchedulePeriod;

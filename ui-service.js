@@ -103,6 +103,11 @@ export function navigateTo(pageId, eventObj) {
         if (!newEl) return;
     }
 
+    // Clear temporary Schedule -> Order return banner when user navigates to unrelated pages
+    if (resolvedPageId !== 'orders' && !window._returningToSchedule && typeof window.clearScheduleReturnContext === 'function') {
+        window.clearScheduleReturnContext();
+    }
+
     // Update current page, active nav highlight, and URL hash synchronously so hashchange/clicks stay in sync
     window.currentPage = resolvedPageId;
     updateActiveNavLinks(resolvedPageId);
