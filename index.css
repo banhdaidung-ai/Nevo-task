@@ -901,69 +901,286 @@ html.dark .actual-section-highlight {
 .schedule-weekly-scroll:focus-visible {
   box-shadow: inset 0 0 0 2px rgba(184, 0, 53, 0.45);
 }
+#weeklyScheduleTable,
 .schedule-weekly-table {
-  table-layout: fixed;
+  table-layout: fixed !important;
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
 }
+#weeklyScheduleTable .schedule-member-col,
 .schedule-weekly-table .schedule-member-col {
-  width: 136px;
-  min-width: 132px;
-  max-width: 144px;
+  width: 140px;
+  min-width: 136px;
+  max-width: 148px;
 }
-.schedule-weekly-table td { min-width: 0; overflow-wrap: anywhere; }
+#weeklyScheduleTable .schedule-day-col,
+.schedule-weekly-table .schedule-day-col,
+#weeklyScheduleTable thead th.schedule-day-th,
+.schedule-weekly-table thead th.schedule-day-th {
+  width: calc((100% - 140px) / 7);
+}
+#weeklyScheduleTable td,
+.schedule-weekly-table td {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
 
-/* Tablet ngang: cuộn ngang trong khung, cột thành viên dính trái */
-@media (min-width: 768px) and (max-width: 1099.98px) {
+/* Đường kẻ chia 7 cột ngày rõ ràng, tạo làn dọc dễ gióng mắt */
+#weeklyScheduleTable thead th.schedule-day-th,
+#weeklyScheduleTable tbody td.schedule-day-cell {
+  border-right: 1px solid rgba(226, 232, 240, 0.85);
+}
+#weeklyScheduleTable thead th.schedule-day-th:last-child,
+#weeklyScheduleTable tbody td.schedule-day-cell:last-child {
+  border-right: none;
+}
+html.dark #weeklyScheduleTable thead th.schedule-day-th,
+html.dark #weeklyScheduleTable tbody td.schedule-day-cell {
+  border-right-color: rgba(51, 65, 85, 0.65);
+}
+
+#weeklyScheduleTable tbody td.schedule-day-cell {
+  background-color: rgba(248, 250, 252, 0.65);
+  transition: background-color 140ms ease, box-shadow 140ms ease;
+}
+#weeklyScheduleTable tbody td.schedule-day-cell.is-today-col {
+  background-color: rgba(255, 241, 242, 0.55);
+}
+html.dark #weeklyScheduleTable tbody td.schedule-day-cell {
+  background-color: rgba(15, 23, 42, 0.4);
+}
+html.dark #weeklyScheduleTable tbody td.schedule-day-cell.is-today-col {
+  background-color: rgba(136, 19, 55, 0.16);
+}
+
+/* Tablet / Laptop hẹp: cuộn ngang mượt, đảm bảo mỗi ngày >= 140px đều tăm tắp, cột thành viên dính trái */
+@media (min-width: 768px) and (max-width: 1179.98px) {
   .schedule-weekly-scroll {
     overflow-x: auto;
     overflow-y: visible;
     max-inline-size: 100%;
   }
-  .schedule-weekly-table { min-width: 1040px; }
-  .schedule-weekly-table thead th:first-child,
-  .schedule-weekly-table tbody th[scope="row"] {
+  #weeklyScheduleTable,
+  .schedule-weekly-table { min-width: 1120px; }
+  #weeklyScheduleTable thead th:first-child,
+  #weeklyScheduleTable tbody th[scope="row"] {
     position: sticky;
     inset-inline-start: 0;
     z-index: 15;
     background: #ffffff;
     box-shadow: 3px 0 10px -6px rgba(15, 23, 42, 0.12);
   }
-  .schedule-weekly-table thead th:first-child { z-index: 30; }
-  html.dark .schedule-weekly-table thead th:first-child,
-  html.dark .schedule-weekly-table tbody th[scope="row"] { background: #0f172a; }
+  #weeklyScheduleTable thead th:first-child { z-index: 30; }
+  html.dark #weeklyScheduleTable thead th:first-child,
+  html.dark #weeklyScheduleTable tbody th[scope="row"] { background: #0f172a; }
 }
 
 /* Desktop rộng: không tạo scroll container -> sticky bám theo trang */
-@media (min-width: 1100px) {
+@media (min-width: 1180px) {
   .schedule-weekly-scroll { overflow: visible; }
-  .schedule-weekly-table thead th {
+  #weeklyScheduleTable thead th {
     position: sticky;
     top: var(--topnav-height, 70px);
     z-index: 25;
   }
-  .schedule-weekly-table thead th:first-child { z-index: 30; }
+  #weeklyScheduleTable thead th:first-child { z-index: 30; }
   .schedule-member-sticky {
     position: sticky;
     top: calc(var(--topnav-height, 70px) + 56px);
   }
 }
 
-/* --- Thẻ công việc trong lịch tuần --- */
+/* --- Thẻ công việc trong lịch tuần (thoáng, sạch, ít nhiễu thị giác) --- */
 .schedule-task-card {
+  position: relative;
   padding: 0.45rem 0.5rem;
   margin-bottom: 0.375rem;
   border-radius: 0.65rem;
+  background-color: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.95);
   border-left-width: 3px;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   overflow-wrap: break-word;
   min-width: 0;
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+.schedule-task-card:hover {
+  box-shadow: 0 4px 12px -4px rgba(15, 23, 42, 0.12);
+  border-top-color: rgba(148, 163, 184, 0.65);
+  border-right-color: rgba(148, 163, 184, 0.65);
+  border-bottom-color: rgba(148, 163, 184, 0.65);
+}
+.schedule-task-card.is-done {
+  background-color: rgba(248, 250, 252, 0.92);
+  border-top-color: rgba(226, 232, 240, 0.75);
+  border-right-color: rgba(226, 232, 240, 0.75);
+  border-bottom-color: rgba(226, 232, 240, 0.75);
+  box-shadow: none;
+  opacity: 0.72;
+}
+.schedule-task-card.is-done:hover {
+  opacity: 0.96;
+}
+.schedule-task-card.is-overdue {
+  background-color: rgba(255, 241, 242, 0.8);
+  border-top-color: rgba(251, 113, 133, 0.45);
+  border-right-color: rgba(251, 113, 133, 0.45);
+  border-bottom-color: rgba(251, 113, 133, 0.45);
+}
+.schedule-task-card.is-in-progress {
+  background-color: #ffffff;
+  border-top-color: rgba(251, 191, 36, 0.5);
+  border-right-color: rgba(251, 191, 36, 0.5);
+  border-bottom-color: rgba(251, 191, 36, 0.5);
+}
+html.dark .schedule-task-card {
+  background-color: rgba(30, 41, 59, 0.92);
+  border-top-color: rgba(255, 255, 255, 0.1);
+  border-right-color: rgba(255, 255, 255, 0.1);
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+html.dark .schedule-task-card.is-done {
+  background-color: rgba(15, 23, 42, 0.65);
+  opacity: 0.68;
+}
+html.dark .schedule-task-card.is-overdue {
+  background-color: rgba(136, 19, 55, 0.28);
+  border-top-color: rgba(244, 63, 94, 0.45);
+  border-right-color: rgba(244, 63, 94, 0.45);
+  border-bottom-color: rgba(244, 63, 94, 0.45);
 }
 .schedule-task-card.is-comfortable {
   padding: 0.625rem;
   margin-bottom: 0.5rem;
   border-radius: 0.75rem;
   border-left-width: 4px;
+}
+.schedule-card-title-compact {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: clip;
+}
+
+/* --- Drag & Drop chuyển việc sang ngày khác --- */
+html.is-schedule-dragging,
+html.is-schedule-dragging * {
+  cursor: grabbing !important;
+  -webkit-user-select: none !important;
+  user-select: none !important;
+}
+@media (pointer: fine) {
+  .schedule-draggable-card {
+    cursor: grab;
+  }
+}
+.schedule-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin: -2px -3px -2px 0;
+  border-radius: 0.35rem;
+  color: #94a3b8;
+  background: transparent;
+  cursor: grab;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  opacity: 0.35;
+  transition: opacity 120ms ease, background-color 120ms ease, color 120ms ease;
+}
+.schedule-draggable-card:hover .schedule-drag-handle,
+.schedule-drag-handle:is(:hover, :focus-visible) {
+  opacity: 1;
+  color: var(--primary);
+  background: rgba(184, 0, 53, 0.08);
+}
+.schedule-draggable-card:has(.schedule-drag-handle:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+@media (pointer: coarse) {
+  .schedule-drag-handle {
+    width: 26px;
+    height: 26px;
+    opacity: 0.75;
+  }
+}
+.schedule-draggable-card.is-drag-source {
+  opacity: 0.3 !important;
+  border-style: dashed !important;
+  transform: scale(0.98);
+}
+.schedule-drag-ghost {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9999;
+  pointer-events: none;
+  will-change: transform;
+  width: var(--ghost-w, 190px);
+  max-width: 250px;
+  padding: 0.5rem 0.6rem;
+  border-radius: 0.7rem;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1.5px solid rgba(184, 0, 53, 0.55);
+  border-left-width: 4px;
+  border-left-color: var(--primary);
+  box-shadow: 0 18px 36px -10px rgba(15, 23, 42, 0.32), 0 4px 12px rgba(184, 0, 53, 0.14);
+}
+html.dark .schedule-drag-ghost {
+  background: #1e293b;
+  color: #f1f5f9;
+  border-color: rgba(244, 63, 94, 0.65);
+  border-left-color: #fb7185;
+}
+.schedule-drop-cell.is-drop-over {
+  background-color: rgba(184, 0, 53, 0.07) !important;
+  box-shadow: inset 0 0 0 2px var(--primary) !important;
+}
+html.dark .schedule-drop-cell.is-drop-over {
+  background-color: rgba(225, 29, 72, 0.18) !important;
+  box-shadow: inset 0 0 0 2px #fb7185 !important;
+}
+.schedule-drop-badge {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.25rem;
+  margin-top: 0.35rem;
+  padding: 0.3rem 0.45rem;
+  border-radius: 0.55rem;
+  border: 1px dashed rgba(184, 0, 53, 0.55);
+  background: rgba(255, 241, 242, 0.92);
+  color: var(--primary);
+  font-size: 9.5px;
+  font-weight: 800;
+  text-align: center;
+  pointer-events: none;
+}
+html.dark .schedule-drop-badge {
+  background: rgba(136, 19, 55, 0.45);
+  border-color: rgba(251, 113, 133, 0.65);
+  color: #fecdd3;
+}
+.schedule-drop-cell.is-drop-over .schedule-drop-badge {
+  display: flex;
+}
+@media (prefers-reduced-motion: reduce) {
+  .schedule-task-card,
+  .schedule-drag-handle,
+  #weeklyScheduleTable tbody td.schedule-day-cell {
+    transition: none !important;
+  }
+  .schedule-draggable-card.is-drag-source {
+    transform: none !important;
+  }
 }
 .task-complete-check-inline {
   display: inline-flex;
@@ -1029,6 +1246,9 @@ html.dark .mobile-day-pill { background: #1e293b; border-color: rgba(255, 255, 2
 html.dark .mobile-day-pill[aria-pressed="true"] { background: var(--primary); border-color: var(--primary); color: #ffffff; }
 
 /* --- Lịch tháng --- */
+.schedule-month-grid {
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+}
 .schedule-month-cell { min-width: 0; }
 .schedule-month-mobile-dots { display: none; }
 .schedule-month-cell.is-selected {

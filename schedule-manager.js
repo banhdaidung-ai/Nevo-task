@@ -72,19 +72,21 @@ const NAME_ALIAS_MAP = {
 };
 
 const CATEGORY_COLORS = {
-    "Hình ảnh AI": { bar: "bg-indigo-500", badge: "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800" },
-    "Quay video": { bar: "bg-rose-500", badge: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800" },
-    "Dựng video": { bar: "bg-orange-500", badge: "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/50 dark:text-orange-300 dark:border-orange-800" },
-    "Quay / dựng video": { bar: "bg-rose-500", badge: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800" },
-    "Thiết kế": { bar: "bg-amber-500", badge: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800" },
-    "Chụp ảnh": { bar: "bg-sky-500", badge: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800" },
-    "Hậu kỳ ảnh": { bar: "bg-teal-500", badge: "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800" },
-    "Chụp / hậu kỳ ảnh": { bar: "bg-sky-500", badge: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800" },
-    "Styling mixmatch": { bar: "bg-pink-500", badge: "bg-pink-50 text-pink-700 border-pink-200 dark:bg-pink-950/50 dark:text-pink-300 dark:border-pink-800" },
-    "Nội dung / kịch bản": { bar: "bg-emerald-500", badge: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800" },
-    "Họp / điều phối": { bar: "bg-violet-500", badge: "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800" },
-    "Khác": { bar: "bg-slate-400", badge: "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700" }
+    "Hình ảnh AI": { bar: "bg-indigo-500", borderLeft: "border-l-indigo-500", badge: "bg-indigo-50 text-indigo-700 border-indigo-200 dark:bg-indigo-950/50 dark:text-indigo-300 dark:border-indigo-800" },
+    "Quay video": { bar: "bg-rose-500", borderLeft: "border-l-rose-500", badge: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800" },
+    "Dựng video": { bar: "bg-orange-500", borderLeft: "border-l-orange-500", badge: "bg-orange-50 text-orange-700 border-orange-200 dark:bg-orange-950/50 dark:text-orange-300 dark:border-orange-800" },
+    "Quay / dựng video": { bar: "bg-rose-500", borderLeft: "border-l-rose-500", badge: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800" },
+    "Thiết kế": { bar: "bg-amber-500", borderLeft: "border-l-amber-500", badge: "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800" },
+    "Chụp ảnh": { bar: "bg-sky-500", borderLeft: "border-l-sky-500", badge: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800" },
+    "Hậu kỳ ảnh": { bar: "bg-teal-500", borderLeft: "border-l-teal-500", badge: "bg-teal-50 text-teal-700 border-teal-200 dark:bg-teal-950/50 dark:text-teal-300 dark:border-teal-800" },
+    "Chụp / hậu kỳ ảnh": { bar: "bg-sky-500", borderLeft: "border-l-sky-500", badge: "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/50 dark:text-sky-300 dark:border-sky-800" },
+    "Styling mixmatch": { bar: "bg-pink-500", borderLeft: "border-l-pink-500", badge: "bg-pink-50 text-pink-700 border-pink-200 dark:bg-pink-950/50 dark:text-pink-300 dark:border-pink-800" },
+    "Nội dung / kịch bản": { bar: "bg-emerald-500", borderLeft: "border-l-emerald-500", badge: "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800" },
+    "Họp / điều phối": { bar: "bg-violet-500", borderLeft: "border-l-violet-500", badge: "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/50 dark:text-violet-300 dark:border-violet-800" },
+    "Khác": { bar: "bg-slate-400", borderLeft: "border-l-slate-400", badge: "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700" }
 };
+
+const MAX_VISIBLE_COMPACT_TASKS = 5;
 
 const state = {
     tasks: [],
@@ -93,6 +95,7 @@ const state = {
     myTasksOnly: false,
     density: (() => { try { return localStorage.getItem("nevo_schedule_density") === "comfortable" ? "comfortable" : "compact"; } catch (_) { return "compact"; } })(),
     collapsedMembers: new Set(),
+    expandedDayCells: new Set(),
     mobileWeekDay: null, // null: tự chọn hôm nay / ngày có việc; "all": Cả tuần
     mobileMonthDay: null, // YYYY-MM-DD đang chọn ở Lịch Tháng (mobile)
     charts: { workload: null, daily: null },
@@ -886,6 +889,14 @@ export function toggleScheduleMemberCollapse(memberName) {
     renderWeeklySchedule();
 }
 
+export function toggleScheduleDayExpand(cellKey, event) {
+    if (event) event.stopPropagation();
+    if (!cellKey) return;
+    if (state.expandedDayCells.has(cellKey)) state.expandedDayCells.delete(cellKey);
+    else state.expandedDayCells.add(cellKey);
+    renderWeeklySchedule();
+}
+
 export function selectMobileWeekDay(value) {
     state.mobileWeekDay = value || null;
     renderWeeklySchedule();
@@ -924,21 +935,61 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
     const linkHref = safeUrl(t.resultLink);
     const catStyle = CATEGORY_COLORS[t.category] || CATEGORY_COLORS["Khác"];
     const isDone = t.status === "Hoàn thành";
-    const statusLabel = overdue ? "Quá hạn" : isDone ? "100%" : (t.status === "Đang làm" ? "Đang làm" : "Chưa làm");
+    const statusLabel = overdue
+        ? "Quá hạn"
+        : isDone
+            ? "100%"
+            : (t.status === "Đang làm"
+                ? "Đang làm"
+                : (t.status === "Tạm dừng / chờ duyệt"
+                    ? "Tạm dừng"
+                    : (t.status === "Chưa xong — dời sang ngày khác" ? "Đã dời" : "Chưa làm")));
     const linkedCodeClean = String(t.linkedOrderCode || "").replace(/^#/, "").trim();
     const idEsc = escapeHtml(t.id);
     const descText = t.description && !String(t.description).startsWith("http") ? String(t.description) : "";
     const tip = escapeHtml([t.title, descText].filter(Boolean).join(" — "));
-    const prioBadge = t.priority === "Cao" ? `<span class="text-[9px] font-black text-rose-600 dark:text-rose-400">● Cao</span>` : "";
+    const prioBadge = t.priority === "Cao" && !isDone
+        ? `<span class="text-[9px] font-black text-rose-600 dark:text-rose-400 whitespace-nowrap" title="Ưu tiên cao">● Cao</span>`
+        : "";
     const assigneePill = opts.showAssignee && t.assignee
         ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-black bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 truncate max-w-[9rem]">${escapeHtml(t.assignee)}</span>`
+        : "";
+
+    const leftBorder = overdue
+        ? "border-l-rose-500"
+        : isDone
+            ? "border-l-emerald-500"
+            : t.status === "Đang làm"
+                ? "border-l-amber-500"
+                : t.status === "Tạm dừng / chờ duyệt"
+                    ? "border-l-purple-500"
+                    : t.status === "Chưa xong — dời sang ngày khác"
+                        ? "border-l-orange-400"
+                        : (catStyle.borderLeft || "border-l-slate-400");
+    const stateCls = overdue
+        ? "is-overdue"
+        : isDone
+            ? "is-done"
+            : (t.status === "Đang làm" ? "is-in-progress" : "");
+
+    const dragCls = !mobile && editable ? "schedule-draggable-card" : "";
+    const dragAttrs = !mobile && editable
+        ? `data-drag-task-id="${idEsc}" data-drag-source-ymd="${escapeHtml(t.date)}" data-drag-assignee="${escapeHtml(t.assignee)}"`
+        : "";
+    const dragHandle = !mobile && editable
+        ? `<button type="button" class="schedule-drag-handle shrink-0" data-drag-handle="1"
+                aria-label="Kéo thả hoặc nhấn Alt + Mũi tên trái/phải để đổi ngày công việc ${escapeHtml(t.title)}"
+                title="Kéo sang ngày khác (hoặc Alt + ← / →)"
+                onclick="event.stopPropagation()">
+                <span class="material-symbols-outlined text-[14px]" aria-hidden="true">drag_indicator</span>
+            </button>`
         : "";
 
     const cycleable = editable && !isDone;
     const statusBtn = `<button type="button" ${cycleable ? "" : "disabled"}
             title="${cycleable ? "Đổi nhanh trạng thái (Chưa làm → Đang làm)" : "Trạng thái"}"
             onclick="window.quickCycleTaskStatus('${idEsc}', event)"
-            class="inline-flex items-center gap-1 px-1.5 ${mobile ? "min-h-[28px]" : "py-0.5"} rounded-full text-[9px] font-black border border-current/20 ${cycleable ? "hover:scale-105 transition-transform" : "cursor-default"}">
+            class="inline-flex items-center gap-1 px-1.5 ${mobile ? "min-h-[28px]" : "py-0.5"} rounded-full text-[9px] font-black border border-current/20 ${style.pill} ${cycleable ? "hover:scale-105 transition-transform" : "cursor-default"}">
             <span class="w-1.5 h-1.5 rounded-full ${style.dot}"></span>${statusLabel}
         </button>`;
 
@@ -958,7 +1009,42 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
             </button>`
         : (isDone ? `<div class="mt-2 flex items-center justify-center gap-1 text-[10px] font-black text-emerald-700 dark:text-emerald-300"><span class="material-symbols-outlined task-complete-icon-filled text-[15px]" aria-hidden="true">check_circle</span>Đã hoàn thành</div>` : "");
 
-    const metaRow = `<div class="flex flex-wrap items-center gap-1 ${compact ? "mt-1" : ""}">
+    if (compact) {
+        const rawSlot = String(t.timeSlot || "").trim();
+        const showSlot = Boolean(rawSlot && rawSlot !== "Linh hoạt");
+        const showCompactStatus = overdue || (!isDone && t.status !== "Chưa bắt đầu");
+        const hasTopRow = Boolean(showSlot || assigneePill || prioBadge || showCompactStatus);
+
+        const compactTopRow = hasTopRow
+            ? `<div class="flex items-center justify-between gap-1 mb-1 min-w-0">
+                    <span class="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 truncate">${showSlot ? escapeHtml(rawSlot) : ""}</span>
+                    <div class="flex items-center gap-1 shrink-0">${assigneePill}${prioBadge}${showCompactStatus ? statusBtn : ""}${dragHandle}</div>
+                </div>`
+            : "";
+
+        const compactMetaRow = `<div class="flex items-center justify-between gap-1 mt-1.5 min-w-0">
+                <div class="flex items-center gap-1 min-w-0 flex-wrap">
+                    <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold border truncate max-w-[6.5rem] ${catStyle.badge}">${escapeHtml(t.category)}</span>
+                    ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event)" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200/80 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800/70">#${escapeHtml(linkedCodeClean)}</button>` : ""}
+                    ${t.blocker ? `<span title="Vướng mắc: ${escapeHtml(t.blocker)}" class="inline-flex items-center text-rose-600 dark:text-rose-400"><span class="material-symbols-outlined text-[13px]">warning</span></span>` : ""}
+                    ${linkHref ? `<a href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Mở minh chứng" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline"><span class="material-symbols-outlined text-[13px]">link</span></a>` : ""}
+                </div>
+                ${t.plannedHours ? `<span class="shrink-0 text-[9.5px] font-bold text-slate-400 dark:text-slate-400 whitespace-nowrap">${formatNum(t.plannedHours)}h</span>` : ""}
+            </div>`;
+
+        return `<div class="schedule-task-card cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
+                onclick="window.openScheduleTaskModal('${idEsc}')">
+                ${compactTopRow}
+                <div class="flex items-start gap-1">
+                    ${inlineCheck}
+                    <p class="schedule-card-title-compact text-[11px] font-semibold text-slate-800 dark:text-slate-100 leading-snug min-w-0 flex-1 ${isDone ? "line-through text-slate-500 dark:text-slate-400" : ""}">${escapeHtml(t.title)}</p>
+                    ${hasTopRow ? "" : dragHandle}
+                </div>
+                ${compactMetaRow}
+            </div>`;
+    }
+
+    const metaRow = `<div class="flex flex-wrap items-center gap-1">
             <span class="px-1.5 py-0.5 rounded text-[9px] font-bold border ${catStyle.badge}">${escapeHtml(t.category)}</span>
             ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event)" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100/90 text-rose-700 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-200">#${escapeHtml(linkedCodeClean)}</button>` : ""}
             ${t.source === "Việc phát sinh" ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100/80 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Phát sinh</span>` : ""}
@@ -969,27 +1055,15 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
         </div>`;
 
     const headRow = `<div class="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 mb-1">
-            <span class="text-[9px] font-extrabold opacity-75 whitespace-nowrap">${escapeHtml(t.timeSlot || "Linh hoạt")}</span>
-            <div class="flex items-center gap-1 min-w-0">${assigneePill}${prioBadge}${statusBtn}</div>
+            <span class="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">${escapeHtml(t.timeSlot || "Linh hoạt")}</span>
+            <div class="flex items-center gap-1 min-w-0">${assigneePill}${prioBadge}${statusBtn}${dragHandle}</div>
         </div>`;
 
-    if (compact) {
-        return `<div class="schedule-task-card shadow-sm hover:shadow-md transition-all cursor-pointer ${style.card}" title="${tip}"
-                onclick="window.openScheduleTaskModal('${idEsc}')">
-                ${headRow}
-                <div class="flex items-start gap-1">
-                    ${inlineCheck}
-                    <p class="text-[11px] font-bold leading-snug line-clamp-3 min-w-0 flex-1 ${isDone ? "line-through opacity-75" : ""}">${escapeHtml(t.title)}</p>
-                </div>
-                ${metaRow}
-            </div>`;
-    }
-
-    return `<div class="schedule-task-card is-comfortable shadow-sm hover:shadow-md transition-all cursor-pointer ${style.card}" title="${tip}"
+    return `<div class="schedule-task-card is-comfortable cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
             onclick="window.openScheduleTaskModal('${idEsc}')">
             ${headRow}
-            <p class="${mobile ? "text-xs" : "text-[11px] line-clamp-4"} font-bold leading-snug mb-1.5 ${isDone ? "line-through opacity-75" : ""}">${escapeHtml(t.title)}</p>
-            ${descText ? `<p class="text-[10.5px] opacity-75 line-clamp-2 mb-1.5">${escapeHtml(descText)}</p>` : ""}
+            <p class="${mobile ? "text-xs" : "text-[11px] line-clamp-4"} font-bold text-slate-800 dark:text-slate-100 leading-snug mb-1.5 ${isDone ? "line-through text-slate-500 dark:text-slate-400" : ""}">${escapeHtml(t.title)}</p>
+            ${descText ? `<p class="text-[10.5px] text-slate-500 dark:text-slate-400 line-clamp-2 mb-1.5">${escapeHtml(descText)}</p>` : ""}
             ${metaRow}
             ${fullBtn}
         </div>`;
@@ -997,16 +1071,24 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
 
 function buildWeeklyOrderCardHtml(o, ymd, memberName, canAddForMember, opts = {}) {
     const isDone = o.status === "Hoàn thành";
-    return `<div class="mb-1.5 ${opts.compact ? "p-1.5" : "p-2"} rounded-xl border border-dashed ${isDone ? "border-emerald-300 bg-emerald-50/40 text-emerald-900 dark:bg-emerald-950/20 dark:text-emerald-200" : "border-rose-300 bg-rose-50/40 text-rose-900 dark:bg-rose-950/20 dark:text-rose-200"} cursor-pointer hover:shadow-sm transition-all"
+    const canDragOrder = !opts.mobile && canAddForMember && !isDone;
+    const dragAttrs = canDragOrder
+        ? `data-drag-order-id="${escapeHtml(o.id)}" data-drag-source-ymd="${escapeHtml(ymd)}" data-drag-assignee="${escapeHtml(memberName)}"`
+        : "";
+    return `<div class="mb-1.5 ${opts.compact ? "p-1.5" : "p-2"} rounded-xl border border-dashed ${isDone ? "border-emerald-300 bg-emerald-50/40 text-emerald-900 dark:bg-emerald-950/20 dark:text-emerald-200" : "border-rose-300 bg-rose-50/50 text-rose-900 dark:bg-rose-950/25 dark:text-rose-200"} ${canDragOrder ? "schedule-draggable-card" : ""} cursor-pointer hover:shadow-sm transition-all"
+            ${dragAttrs}
             onclick="window.jumpToOrder('${escapeHtml(o.id)}')">
             <div class="flex items-center justify-between gap-1 text-[9px] font-black uppercase tracking-wider opacity-75">
                 <span>Đơn #${escapeHtml(o.code || "")}</span>
-                <span class="truncate">${escapeHtml(o.status || "")}</span>
+                <div class="flex items-center gap-0.5 min-w-0">
+                    <span class="truncate">${escapeHtml(o.status || "")}</span>
+                    ${canDragOrder ? `<span class="schedule-drag-handle shrink-0" data-drag-handle="1" title="Kéo sang ngày muốn lên lịch" onclick="event.stopPropagation()"><span class="material-symbols-outlined text-[13px]" aria-hidden="true">drag_indicator</span></span>` : ""}
+                </div>
             </div>
             ${opts.showAssignee && memberName ? `<p class="text-[9px] font-black opacity-80 truncate mt-0.5">${escapeHtml(memberName)}</p>` : ""}
-            <p class="text-[11px] font-semibold leading-snug line-clamp-2 mt-0.5">${escapeHtml(o.title || "")}</p>
+            <p class="schedule-card-title-compact text-[11px] font-semibold leading-snug mt-0.5">${escapeHtml(o.title || "")}</p>
             ${canAddForMember && !isDone ? `<button type="button" onclick="window.openScheduleFromOrder('${escapeHtml(o.id)}', '${ymd}', '${escapeJsStr(memberName)}', event)"
-                class="mt-1.5 px-2 ${opts.mobile ? "py-1.5" : "py-0.5"} rounded-md bg-white/80 dark:bg-slate-800/80 border border-rose-200/70 dark:border-rose-700/60 text-[9px] font-black text-primary hover:bg-primary hover:text-white transition-colors">
+                class="mt-1.5 px-2 ${opts.mobile ? "py-1.5" : "py-0.5"} rounded-md bg-white/90 dark:bg-slate-800/90 border border-rose-200/80 dark:border-rose-700/60 text-[9px] font-black text-primary hover:bg-primary hover:text-white transition-colors">
                 + Lên lịch việc
             </button>` : ""}
         </div>`;
@@ -1122,27 +1204,40 @@ function buildDayAddButtonsHtml(ymd, memberName, d) {
 }
 
 function renderWeeklyDesktop(ctx) {
+    const tableEl = document.getElementById("weeklyScheduleTable");
     const headEl = document.getElementById("weeklyScheduleHead");
     const bodyEl = document.getElementById("weeklyScheduleBody");
-    const colEl = document.getElementById("weeklyScheduleColgroup");
+    let colEl = document.getElementById("weeklyScheduleColgroup");
     const { weekDates, weekYmds, todayYMD, canAdd, canManage, me, filteredTasks, members, compact } = ctx;
 
     const dayLabels = ["Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7", "Chủ Nhật"];
     const memberNames = new Set(members.map(m => m.name));
+    const dayColStyle = "width:calc((100% - 140px) / 7)";
+
+    if (tableEl) {
+        tableEl.classList.add("schedule-weekly-table");
+        tableEl.style.tableLayout = "fixed";
+        tableEl.style.width = "100%";
+        if (!colEl) {
+            colEl = document.createElement("colgroup");
+            colEl.id = "weeklyScheduleColgroup";
+            tableEl.insertBefore(colEl, tableEl.firstChild);
+        }
+    }
 
     if (colEl) {
-        colEl.innerHTML = `<col class="schedule-member-col">${weekYmds.map(() => "<col>").join("")}`;
+        colEl.innerHTML = `<col class="schedule-member-col" style="width:140px">${weekYmds.map(() => `<col class="schedule-day-col" style="${dayColStyle}">`).join("")}`;
     }
 
     let headHtml = `<tr class="bg-white dark:bg-slate-900">
-        <th scope="col" class="schedule-member-col py-2.5 px-2.5 text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-slate-100 dark:border-slate-800 bg-white dark:bg-slate-900">Thành viên (${members.length})</th>`;
+        <th scope="col" style="width:140px" class="schedule-member-col py-2.5 px-2.5 text-[10px] font-black text-slate-400 uppercase tracking-wider border-b border-r border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900">Thành viên (${members.length})</th>`;
     weekDates.forEach((d, idx) => {
         const ymd = weekYmds[idx];
         const isToday = ymd === todayYMD;
         const dayCount = filteredTasks.filter(t => t.date === ymd && memberNames.has(t.assignee)).length;
-        headHtml += `<th scope="col" class="py-2.5 px-2 text-center border-b border-slate-100 dark:border-slate-800 ${isToday ? "bg-rose-50 dark:bg-[#2a1220] text-rose-600 dark:text-rose-400" : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"}">
-            <div class="text-xs font-black tracking-tight">${dayLabels[idx]}${isToday ? " · Nay" : ""}</div>
-            <div class="text-[10px] font-bold opacity-60 mt-0.5">${d.getDate()}/${d.getMonth() + 1}${dayCount > 0 ? ` · ${dayCount} việc` : ""}</div>
+        headHtml += `<th scope="col" style="${dayColStyle}" class="schedule-day-th py-2.5 px-2 text-center border-b border-slate-200/80 dark:border-slate-800 ${isToday ? "bg-rose-50 dark:bg-[#2a1220] text-rose-600 dark:text-rose-400" : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"}">
+            <div class="text-xs font-black tracking-tight truncate">${dayLabels[idx]}${isToday ? " · Nay" : ""}</div>
+            <div class="text-[10px] font-bold opacity-65 mt-0.5 truncate">${d.getDate()}/${d.getMonth() + 1}${dayCount > 0 ? ` · ${dayCount} việc` : ""}</div>
         </th>`;
     });
     headHtml += `</tr>`;
@@ -1160,8 +1255,8 @@ function renderWeeklyDesktop(ctx) {
         const isCollapsed = state.collapsedMembers.has(member.name);
         const nameJs = escapeJsStr(member.name);
 
-        bodyHtml += `<tr class="group/row hover:bg-slate-50/40 dark:hover:bg-slate-800/30 transition-colors border-b border-slate-100 dark:border-slate-800">
-            <th scope="row" class="schedule-member-col py-2 px-2 text-left align-top bg-white dark:bg-slate-900 border-r border-slate-100 dark:border-slate-800">
+        bodyHtml += `<tr class="group/row transition-colors border-b border-slate-200/80 dark:border-slate-800">
+            <th scope="row" class="schedule-member-col py-2.5 px-2 text-left align-top bg-white dark:bg-slate-900 border-r border-slate-200/80 dark:border-slate-800">
                 <div class="schedule-member-sticky">
                     <div class="flex items-start gap-1.5">
                         <button type="button" onclick="window.openMemberScorecard('${nameJs}')" class="flex items-start gap-1.5 text-left min-w-0 flex-1 group/member">
@@ -1194,25 +1289,60 @@ function renderWeeklyDesktop(ctx) {
             const ymd = weekYmds[idx];
             const isToday = ymd === todayYMD;
             const { dayTasks, dayOrders } = getMemberDayItems(member, ymd, ctx);
-            const tdBase = `py-2 px-1.5 align-top group/cell border-r border-slate-50 dark:border-slate-800/60 ${isToday ? "bg-rose-50/25 dark:bg-rose-950/15" : ""}`;
+            const dropLabel = `${dayLabels[idx]} (${d.getDate()}/${d.getMonth() + 1})`;
+            const dropAttrs = canAddForMember
+                ? `data-drop-ymd="${ymd}" data-drop-assignee="${escapeHtml(member.name)}" data-drop-label="${escapeHtml(dropLabel)}"`
+                : "";
+            const tdBase = `schedule-day-cell ${canAddForMember ? "schedule-drop-cell" : ""} py-2 px-1.5 align-top group/cell ${isToday ? "is-today-col" : ""}`;
 
             if (isCollapsed) {
                 const total = dayTasks.length + dayOrders.length;
                 const done = dayTasks.filter(t => t.status === "Hoàn thành").length;
-                bodyHtml += `<td class="${tdBase} cursor-pointer text-center" onclick="window.toggleScheduleMemberCollapse('${nameJs}')" title="Bấm để mở rộng">
+                bodyHtml += `<td class="${tdBase} cursor-pointer text-center" ${dropAttrs} onclick="window.toggleScheduleMemberCollapse('${nameJs}')" title="Bấm để mở rộng">
                     ${total === 0
                         ? `<span class="text-slate-300 dark:text-slate-600 text-[10px]">—</span>`
-                        : `<span class="inline-block px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-[10px] font-bold">${total} việc${done ? ` · ${done} xong` : ""}</span>`}
+                        : `<span class="inline-block px-1.5 py-0.5 rounded-md bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-[10px] font-bold">${total} việc${done ? ` · ${done} xong` : ""}</span>`}
+                    ${canAddForMember ? `<div class="schedule-drop-badge" aria-hidden="true"><span class="material-symbols-outlined text-[13px]">move_down</span><span class="schedule-drop-badge-text">Thả vào ${escapeHtml(dropLabel)}</span></div>` : ""}
                 </td>`;
                 return;
             }
 
+            const cellKey = `${member.name}__${ymd}`;
+            const canCollapseOverflow = compact && dayTasks.length > MAX_VISIBLE_COMPACT_TASKS;
+            const isCellExpanded = state.expandedDayCells.has(cellKey);
+            let orderedTasks = dayTasks;
+            if (canCollapseOverflow) {
+                orderedTasks = [...dayTasks].sort((a, b) => {
+                    const aDone = a.status === "Hoàn thành" ? 1 : 0;
+                    const bDone = b.status === "Hoàn thành" ? 1 : 0;
+                    if (aDone !== bDone) return aDone - bDone;
+                    return (a.timeSlot || "").localeCompare(b.timeSlot || "");
+                });
+            }
+            const visibleTasks = canCollapseOverflow && !isCellExpanded
+                ? orderedTasks.slice(0, MAX_VISIBLE_COMPACT_TASKS)
+                : orderedTasks;
+            const hiddenCount = orderedTasks.length - visibleTasks.length;
+
             let cellCards = "";
-            dayTasks.forEach(t => { cellCards += buildWeeklyTaskCardHtml(t, todayYMD, { compact }); });
+            visibleTasks.forEach(t => { cellCards += buildWeeklyTaskCardHtml(t, todayYMD, { compact }); });
+            if (canCollapseOverflow) {
+                const cellKeyJs = escapeJsStr(cellKey);
+                cellCards += isCellExpanded
+                    ? `<button type="button" onclick="window.toggleScheduleDayExpand('${cellKeyJs}', event)"
+                            class="w-full mb-1.5 py-1 px-2 rounded-lg bg-slate-100/90 dark:bg-slate-800/90 text-[10px] font-bold text-slate-500 hover:text-primary transition-colors flex items-center justify-center gap-0.5">
+                            Thu gọn bớt <span class="material-symbols-outlined text-[14px]">expand_less</span>
+                        </button>`
+                    : `<button type="button" onclick="window.toggleScheduleDayExpand('${cellKeyJs}', event)"
+                            class="w-full mb-1.5 py-1 px-2 rounded-lg bg-white/90 dark:bg-slate-800/90 border border-slate-200/90 dark:border-slate-700 text-[10px] font-extrabold text-slate-600 dark:text-slate-300 hover:text-primary hover:border-primary/40 transition-colors flex items-center justify-center gap-0.5">
+                            + Xem thêm ${hiddenCount} việc <span class="material-symbols-outlined text-[14px]">expand_more</span>
+                        </button>`;
+            }
             dayOrders.forEach(o => { cellCards += buildWeeklyOrderCardHtml(o, ymd, member.name, canAddForMember, { compact }); });
 
-            bodyHtml += `<td class="${tdBase}">
+            bodyHtml += `<td class="${tdBase}" ${dropAttrs}>
                 ${cellCards}
+                ${canAddForMember ? `<div class="schedule-drop-badge" aria-hidden="true"><span class="material-symbols-outlined text-[13px]">move_down</span><span class="schedule-drop-badge-text">Thả vào ${escapeHtml(dropLabel)}</span></div>` : ""}
                 ${canAddForMember ? buildDayAddButtonsHtml(ymd, member.name, d) : ""}
             </td>`;
         });
@@ -1392,16 +1522,33 @@ export function renderMonthlyCalendar() {
             const shortOwner = f.user === "all" && t.assignee ? `${t.assignee.split(/\s+/).slice(-1)[0]}: ` : "";
             const isDone = t.status === "Hoàn thành";
             const monthEditable = canEditTask(t);
+            const idEsc = escapeHtml(t.id);
+            const dragAttrs = !mobile && monthEditable
+                ? `data-drag-task-id="${idEsc}" data-drag-source-ymd="${ymd}" data-drag-assignee="${escapeHtml(t.assignee)}"`
+                : "";
             const leadHtml = monthEditable
                 ? `<button type="button" aria-pressed="${isDone ? "true" : "false"}" aria-label="${isDone ? "Mở lại công việc" : "Đánh dấu hoàn thành công việc"} ${escapeHtml(t.title)}"
-                        onclick="window.toggleTaskComplete('${escapeHtml(t.id)}', event)" class="task-complete-check shrink-0">
+                        onclick="window.toggleTaskComplete('${idEsc}', event)" class="task-complete-check shrink-0">
                         <span class="material-symbols-outlined task-complete-icon text-[16px]" aria-hidden="true">${isDone ? "check_circle" : "radio_button_unchecked"}</span>
                     </button>`
                 : `<span class="w-1.5 h-1.5 ml-1 rounded-full ${style.dot} shrink-0"></span>`;
+            const dragHandle = !mobile && monthEditable
+                ? `<button type="button" class="schedule-drag-handle shrink-0" data-drag-handle="1"
+                        aria-label="Kéo thả hoặc nhấn Alt + Mũi tên để đổi ngày công việc ${escapeHtml(t.title)}"
+                        title="Kéo sang ngày khác (hoặc Alt + ← / →)"
+                        onclick="event.stopPropagation()">
+                        <span class="material-symbols-outlined text-[13px]" aria-hidden="true">drag_indicator</span>
+                    </button>`
+                : "";
             itemsHtml += `
-                <div class="w-full mb-1 pr-1.5 rounded-lg border-l-2 text-[10px] font-semibold flex items-center gap-0.5 hover:brightness-95 transition-all ${style.card}">
+                <div role="button" tabindex="0" ${dragAttrs}
+                    onclick="window.openScheduleTaskModal('${idEsc}')"
+                    onkeydown="if(event.key==='Enter'||event.key===' '){if(event.target===this){event.preventDefault();window.openScheduleTaskModal('${idEsc}')}}"
+                    title="${escapeHtml(t.title)}"
+                    class="w-full mb-1 pr-1 rounded-lg border-l-2 text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer hover:brightness-95 transition-all ${style.card} ${isDone ? "opacity-75" : ""} ${!mobile && monthEditable ? "schedule-draggable-card" : ""}">
                     ${leadHtml}
-                    <button type="button" onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')" title="${escapeHtml(t.title)}" class="flex-1 min-w-0 text-left truncate py-1 ${isDone ? "line-through opacity-75" : ""}">${escapeHtml(shortOwner + t.title)}</button>
+                    <span class="flex-1 min-w-0 text-left truncate py-1 ${isDone ? "line-through opacity-80" : ""}">${escapeHtml(shortOwner + t.title)}</span>
+                    ${dragHandle}
                 </div>`;
         });
 
@@ -1427,9 +1574,14 @@ export function renderMonthlyCalendar() {
                 </div>`
             : "";
 
+        const monthDropLabel = `${getWeekdayLabel(ymd)} (${d}/${month + 1})`;
+        const monthDropAttrs = !mobile && canAdd
+            ? `data-drop-ymd="${ymd}" data-drop-label="${escapeHtml(monthDropLabel)}"`
+            : "";
+
         html += `
-            <div ${mobile ? `data-ymd="${ymd}" role="button" tabindex="0" aria-label="Ngày ${d}/${month + 1}, ${totalItems} việc" onclick="window.selectMobileMonthDay('${ymd}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.selectMobileMonthDay('${ymd}')}"` : ""}
-                class="schedule-month-cell bg-white dark:bg-slate-900 md:min-h-[155px] p-1.5 border-b border-r border-slate-100 dark:border-slate-800 group/day flex flex-col ${isToday ? "ring-2 ring-inset ring-primary/30 bg-rose-50/20 dark:bg-rose-950/15" : ""} ${isSelectedMobile ? "is-selected" : ""}">
+            <div ${mobile ? `data-ymd="${ymd}" role="button" tabindex="0" aria-label="Ngày ${d}/${month + 1}, ${totalItems} việc" onclick="window.selectMobileMonthDay('${ymd}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();window.selectMobileMonthDay('${ymd}')}"` : monthDropAttrs}
+                class="schedule-month-cell ${!mobile && canAdd ? "schedule-drop-cell" : ""} bg-white dark:bg-slate-900 md:min-h-[155px] p-1.5 border-b border-r border-slate-100 dark:border-slate-800 group/day flex flex-col ${isToday ? "ring-2 ring-inset ring-primary/30 bg-rose-50/20 dark:bg-rose-950/15" : ""} ${isSelectedMobile ? "is-selected" : ""}">
                 <div class="flex items-center justify-center md:justify-between mb-1.5">
                     <div class="flex items-center gap-1.5">
                         <span class="text-xs font-black ${isToday ? "bg-primary text-white w-6 h-6 flex items-center justify-center rounded-full shadow-sm" : "text-slate-500 dark:text-slate-400"}">${d}</span>
@@ -1449,6 +1601,7 @@ export function renderMonthlyCalendar() {
                 <div class="schedule-month-desktop-items space-y-0.5 overflow-y-auto max-h-[250px] pr-0.5">
                     ${itemsHtml}
                 </div>
+                ${!mobile && canAdd ? `<div class="schedule-drop-badge" aria-hidden="true"><span class="material-symbols-outlined text-[13px]">move_down</span><span class="schedule-drop-badge-text">Thả vào ${d}/${month + 1}</span></div>` : ""}
                 ${dotsHtml}
             </div>`;
     }
@@ -4122,6 +4275,452 @@ function bindScheduleUIEvents() {
     }
 }
 
+// ===== DRAG & DROP RESCHEDULING (Lịch Tuần & Lịch Tháng) =====
+
+let scheduleLiveTimer = 0;
+
+function announceScheduleDnd(msg) {
+    let live = document.getElementById("scheduleDndLiveRegion");
+    if (!live) {
+        live = document.createElement("div");
+        live.id = "scheduleDndLiveRegion";
+        live.className = "sr-only";
+        live.setAttribute("aria-live", "polite");
+        live.setAttribute("aria-atomic", "true");
+        document.body.appendChild(live);
+    }
+    if (scheduleLiveTimer) clearTimeout(scheduleLiveTimer);
+    live.textContent = "";
+    scheduleLiveTimer = setTimeout(() => {
+        live.textContent = msg;
+        scheduleLiveTimer = 0;
+    }, 80);
+}
+
+function shiftYmdByDays(ymd, deltaDays) {
+    const norm = normalizeDateYMD(ymd);
+    if (!norm) return "";
+    const [y, m, d] = norm.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + deltaDays);
+    return toYMD(dt);
+}
+
+function resortTasksInPlace() {
+    state.tasks.sort((a, b) => {
+        if (a.date !== b.date) return (a.date || "").localeCompare(b.date || "");
+        return (a.timeSlot || "").localeCompare(b.timeSlot || "");
+    });
+}
+
+function rerenderActiveScheduleViews() {
+    if (state.currentView === "week") renderWeeklySchedule();
+    else if (state.currentView === "month") renderMonthlyCalendar();
+    else renderListSchedule();
+    renderSummaryAndMemberMeasurement();
+}
+
+export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssignee = null) {
+    const task = state.tasks.find(t => t.id === taskId);
+    const targetYmd = normalizeDateYMD(rawTargetYmd);
+    if (!task || !targetYmd) return false;
+    if (!canEditTask(task)) {
+        showToast("Từ chối", "Bạn không có quyền đổi lịch công việc của thành viên khác.", "block", "error");
+        return false;
+    }
+
+    const canManage = canManageAll();
+    const nextMemberInfo = (rawTargetAssignee && canManage) ? resolveMemberInfo(rawTargetAssignee) : null;
+    const nextAssignee = nextMemberInfo ? nextMemberInfo.name : task.assignee;
+    const assigneeChanged = Boolean(nextMemberInfo && canonicalName(nextAssignee) !== canonicalName(task.assignee));
+
+    if (task.date === targetYmd && !assigneeChanged) return false;
+
+    const snapshot = {
+        date: task.date,
+        weekday: task.weekday,
+        assignee: task.assignee,
+        assigneeId: task.assigneeId,
+        department: task.department
+    };
+
+    // Optimistic UI update (0ms)
+    task.date = targetYmd;
+    task.weekday = getWeekdayLabel(targetYmd);
+    if (assigneeChanged && nextMemberInfo) {
+        task.assignee = nextMemberInfo.name;
+        task.assigneeId = nextMemberInfo.empId || "";
+        task.department = nextMemberInfo.dept || task.department || "";
+    }
+    resortTasksInPlace();
+    rerenderActiveScheduleViews();
+
+    const targetReadable = `${getWeekdayLabel(targetYmd)} (${formatDisplayDate(targetYmd)})`;
+    announceScheduleDnd(`Đã chuyển công việc ${task.title} sang ${targetReadable}`);
+
+    const me = getCurrentUser();
+    const updates = {
+        date: targetYmd,
+        weekday: getWeekdayLabel(targetYmd),
+        updatedAt: serverTimestamp(),
+        updatedBy: me.name || "Hệ thống"
+    };
+    if (assigneeChanged && nextMemberInfo) {
+        updates.assignee = nextMemberInfo.name;
+        updates.assigneeId = nextMemberInfo.empId || "";
+        updates.department = nextMemberInfo.dept || task.department || "";
+    }
+
+    try {
+        await updateDoc(doc(db, "schedule_tasks", taskId), updates);
+        if (assigneeChanged) {
+            showToast("Đã chuyển lịch & người làm", `"${task.title}" → ${nextAssignee} · ${targetReadable}`, "drive_file_move", "success");
+        } else {
+            showToast("Đã chuyển ngày", `"${task.title}" → ${targetReadable}`, "event_repeat", "success");
+        }
+        if (window.logActivity) {
+            window.logActivity("update", "Kéo thả đổi ngày lịch làm việc", `${me.name || "Thành viên"} chuyển "${task.title}" sang ${targetReadable}${assigneeChanged ? ` (${nextAssignee})` : ""}`);
+        }
+        return true;
+    } catch (err) {
+        console.error("[ScheduleManager] Move task error:", err);
+        task.date = snapshot.date;
+        task.weekday = snapshot.weekday;
+        task.assignee = snapshot.assignee;
+        task.assigneeId = snapshot.assigneeId;
+        task.department = snapshot.department;
+        resortTasksInPlace();
+        rerenderActiveScheduleViews();
+        showToast("Lỗi chuyển ngày", err.message || "Không thể lưu lên Firestore, đã hoàn tác.", "error", "error");
+        return false;
+    }
+}
+
+let dndInitialized = false;
+
+function initScheduleDragAndDrop() {
+    if (dndInitialized) return;
+    dndInitialized = true;
+
+    let suppressClickUntil = 0;
+
+    // Chặn sự kiện click phát sinh ngay sau khi thả chuột kéo thẻ để không tự mở popup sửa việc
+    window.addEventListener("click", (e) => {
+        if (performance.now() < suppressClickUntil) {
+            e.stopPropagation();
+            e.preventDefault();
+        }
+    }, true);
+
+    const dnd = {
+        pointerId: null,
+        started: false,
+        startX: 0,
+        startY: 0,
+        lastX: 0,
+        lastY: 0,
+        offsetX: 16,
+        offsetY: 16,
+        cardWidth: 190,
+        cardEl: null,
+        captureEl: null,
+        taskId: "",
+        orderId: "",
+        sourceYmd: "",
+        sourceAssignee: "",
+        titleText: "",
+        ghostEl: null,
+        ghostSubEl: null,
+        hoveredCell: null,
+        scrollRaf: 0,
+        lastTs: 0
+    };
+
+    const setHoveredCell = (nextCell) => {
+        if (dnd.hoveredCell === nextCell) return;
+        if (dnd.hoveredCell) dnd.hoveredCell.classList.remove("is-drop-over");
+        dnd.hoveredCell = nextCell || null;
+        if (dnd.hoveredCell) {
+            dnd.hoveredCell.classList.add("is-drop-over");
+            if (dnd.ghostSubEl) {
+                const lbl = dnd.hoveredCell.dataset.dropLabel || formatDisplayDate(dnd.hoveredCell.dataset.dropYmd || "");
+                const targetOwner = dnd.hoveredCell.dataset.dropAssignee || "";
+                const ownerChanged = targetOwner && dnd.sourceAssignee && canonicalName(targetOwner) !== canonicalName(dnd.sourceAssignee);
+                dnd.ghostSubEl.textContent = `→ ${lbl}${ownerChanged ? ` · ${targetOwner}` : ""}`;
+            }
+        } else if (dnd.ghostSubEl) {
+            dnd.ghostSubEl.textContent = "Kéo tới cột ngày muốn chuyển...";
+        }
+    };
+
+    const resolveDropCellAtPoint = (clientX, clientY) => {
+        const hit = document.elementFromPoint(clientX, clientY);
+        if (!hit) return null;
+        const cell = hit.closest(".schedule-drop-cell[data-drop-ymd]");
+        if (!cell) return null;
+        const targetYmd = cell.dataset.dropYmd || "";
+        if (!targetYmd) return null;
+        const targetAssignee = cell.dataset.dropAssignee || "";
+        if (targetAssignee && dnd.sourceAssignee && canonicalName(targetAssignee) !== canonicalName(dnd.sourceAssignee)) {
+            if (!canManageAll()) return null;
+        }
+        const sameDay = targetYmd === dnd.sourceYmd;
+        const sameOwner = !targetAssignee || !dnd.sourceAssignee || canonicalName(targetAssignee) === canonicalName(dnd.sourceAssignee);
+        if (sameDay && sameOwner) return null; // Skip no-op drop
+        return cell;
+    };
+
+    const runAutoScroll = (ts) => {
+        if (!dnd.started) { dnd.scrollRaf = 0; return; }
+        const dt = dnd.lastTs ? Math.min((ts - dnd.lastTs) / 1000, 0.05) : 0.016;
+        dnd.lastTs = ts;
+
+        const edge = 64;
+        const maxSpeed = 520; // px/s
+        let scrolled = false;
+
+        // Vertical window scroll
+        if (dnd.lastY < edge) {
+            const ratio = Math.min(1, (edge - dnd.lastY) / edge);
+            window.scrollBy(0, -Math.round(maxSpeed * ratio * dt));
+            scrolled = true;
+        } else if (dnd.lastY > window.innerHeight - edge) {
+            const ratio = Math.min(1, (dnd.lastY - (window.innerHeight - edge)) / edge);
+            window.scrollBy(0, Math.round(maxSpeed * ratio * dt));
+            scrolled = true;
+        }
+
+        // Horizontal container scroll (tablet / narrow laptop)
+        const hWrap = document.getElementById("weeklyDesktopWrap");
+        if (hWrap && hWrap.scrollWidth > hWrap.clientWidth + 4) {
+            const rect = hWrap.getBoundingClientRect();
+            if (dnd.lastX < rect.left + edge && hWrap.scrollLeft > 0) {
+                const ratio = Math.min(1, (rect.left + edge - dnd.lastX) / edge);
+                hWrap.scrollLeft -= Math.round(maxSpeed * ratio * dt);
+                scrolled = true;
+            } else if (dnd.lastX > rect.right - edge && hWrap.scrollLeft < hWrap.scrollWidth - hWrap.clientWidth) {
+                const ratio = Math.min(1, (dnd.lastX - (rect.right - edge)) / edge);
+                hWrap.scrollLeft += Math.round(maxSpeed * ratio * dt);
+                scrolled = true;
+            }
+        }
+
+        if (scrolled) {
+            setHoveredCell(resolveDropCellAtPoint(dnd.lastX, dnd.lastY));
+        }
+        dnd.scrollRaf = requestAnimationFrame(runAutoScroll);
+    };
+
+    const cleanupDrag = () => {
+        document.removeEventListener("pointermove", onPointerMove);
+        document.removeEventListener("pointerup", onPointerUp);
+        document.removeEventListener("pointercancel", onPointerCancel);
+        document.removeEventListener("keydown", onDragKeyDown, true);
+
+        if (dnd.scrollRaf) {
+            cancelAnimationFrame(dnd.scrollRaf);
+            dnd.scrollRaf = 0;
+        }
+        if (dnd.captureEl && dnd.pointerId !== null) {
+            try {
+                if (dnd.captureEl.hasPointerCapture(dnd.pointerId)) {
+                    dnd.captureEl.releasePointerCapture(dnd.pointerId);
+                }
+            } catch (_) { /* ignore */ }
+        }
+        setHoveredCell(null);
+        if (dnd.cardEl) dnd.cardEl.classList.remove("is-drag-source");
+        if (dnd.ghostEl) dnd.ghostEl.remove();
+        document.documentElement.classList.remove("is-schedule-dragging");
+
+        dnd.pointerId = null;
+        dnd.started = false;
+        dnd.cardEl = null;
+        dnd.captureEl = null;
+        dnd.ghostEl = null;
+        dnd.ghostSubEl = null;
+        dnd.taskId = "";
+        dnd.orderId = "";
+        dnd.lastTs = 0;
+    };
+
+    const startVisualDrag = () => {
+        dnd.started = true;
+        document.documentElement.classList.add("is-schedule-dragging");
+        if (dnd.cardEl) dnd.cardEl.classList.add("is-drag-source");
+
+        const ghost = document.createElement("div");
+        ghost.className = "schedule-drag-ghost";
+        ghost.style.setProperty("--ghost-w", `${Math.round(Math.min(Math.max(dnd.cardWidth, 168), 240))}px`);
+        ghost.innerHTML = `
+            <div class="flex items-start gap-1.5">
+                <span class="material-symbols-outlined text-[15px] text-primary shrink-0 mt-0.5" aria-hidden="true">drag_indicator</span>
+                <div class="min-w-0 flex-1">
+                    <p class="text-[11px] font-bold leading-snug line-clamp-2">${escapeHtml(dnd.titleText)}</p>
+                    <p class="schedule-ghost-sub text-[9.5px] font-extrabold text-primary mt-1 truncate">Kéo tới cột ngày muốn chuyển...</p>
+                </div>
+            </div>`;
+        document.body.appendChild(ghost);
+        dnd.ghostEl = ghost;
+        dnd.ghostSubEl = ghost.querySelector(".schedule-ghost-sub");
+
+        announceScheduleDnd(`Đang kéo ${dnd.titleText}. Di chuyển tới ngày mới rồi thả chuột, hoặc nhấn Escape để hủy.`);
+        dnd.lastTs = 0;
+        dnd.scrollRaf = requestAnimationFrame(runAutoScroll);
+    };
+
+    const onPointerMove = (e) => {
+        if (e.pointerId !== dnd.pointerId) return;
+        dnd.lastX = e.clientX;
+        dnd.lastY = e.clientY;
+
+        if (!dnd.started) {
+            if (Math.hypot(e.clientX - dnd.startX, e.clientY - dnd.startY) < 6) return;
+            startVisualDrag();
+        }
+
+        if (dnd.ghostEl) {
+            const x = Math.round(e.clientX - dnd.offsetX);
+            const y = Math.round(e.clientY - dnd.offsetY);
+            dnd.ghostEl.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        }
+        setHoveredCell(resolveDropCellAtPoint(e.clientX, e.clientY));
+    };
+
+    const onPointerUp = (e) => {
+        if (e.pointerId !== dnd.pointerId) return;
+        if (!dnd.started) {
+            cleanupDrag();
+            return;
+        }
+        suppressClickUntil = performance.now() + 180;
+        const dropCell = dnd.hoveredCell || resolveDropCellAtPoint(e.clientX, e.clientY);
+        const taskId = dnd.taskId;
+        const orderId = dnd.orderId;
+        const fallbackAssignee = dnd.sourceAssignee;
+        cleanupDrag();
+
+        if (!dropCell) return;
+        const targetYmd = dropCell.dataset.dropYmd || "";
+        const targetAssignee = dropCell.dataset.dropAssignee || fallbackAssignee;
+        if (!targetYmd) return;
+
+        if (taskId) {
+            moveScheduleTaskToDate(taskId, targetYmd, targetAssignee);
+        } else if (orderId) {
+            openScheduleFromOrder(orderId, targetYmd, targetAssignee);
+        }
+    };
+
+    const onPointerCancel = (e) => {
+        if (e.pointerId !== dnd.pointerId) return;
+        if (dnd.started) {
+            suppressClickUntil = performance.now() + 120;
+            announceScheduleDnd("Đã hủy kéo thả công việc.");
+        }
+        cleanupDrag();
+    };
+
+    const onDragKeyDown = (e) => {
+        if (e.key === "Escape" && dnd.pointerId !== null) {
+            if (dnd.started) {
+                e.preventDefault();
+                e.stopPropagation();
+                suppressClickUntil = performance.now() + 120;
+                announceScheduleDnd("Đã hủy kéo thả công việc.");
+            }
+            cleanupDrag();
+        }
+    };
+
+    const onContainerPointerDown = (e) => {
+        if (!e.isPrimary || dnd.pointerId !== null) return;
+        if (e.pointerType === "mouse" && e.button !== 0) return;
+
+        const handleEl = e.target.closest("[data-drag-handle]");
+        if (!handleEl) {
+            // Trên màn cảm ứng: chỉ kéo qua nút tay nắm để không cản trở thao tác vuốt cuộn trang
+            if (e.pointerType === "touch") return;
+            // Không bắt sự kiện kéo khi nhấn vào các nút thao tác con (tick hoàn thành, mã đơn, link...)
+            if (e.target.closest("button, a, input, select, textarea, label")) return;
+        }
+
+        const cardEl = e.target.closest(".schedule-draggable-card");
+        if (!cardEl) return;
+
+        const taskId = cardEl.dataset.dragTaskId || "";
+        const orderId = cardEl.dataset.dragOrderId || "";
+        if (!taskId && !orderId) return;
+
+        let titleText = "";
+        if (taskId) {
+            const task = state.tasks.find(t => t.id === taskId);
+            if (!task || !canEditTask(task)) return;
+            titleText = task.title || "Công việc";
+        } else if (orderId) {
+            const order = (window.allOrdersData || []).find(o => o.id === orderId);
+            if (!order) return;
+            titleText = `Đơn #${order.code || ""} · ${order.title || ""}`;
+        }
+
+        const rect = cardEl.getBoundingClientRect();
+        dnd.pointerId = e.pointerId;
+        dnd.started = false;
+        dnd.startX = e.clientX;
+        dnd.startY = e.clientY;
+        dnd.lastX = e.clientX;
+        dnd.lastY = e.clientY;
+        dnd.cardWidth = rect.width || 190;
+        dnd.offsetX = Math.min(Math.max(e.clientX - rect.left, 14), Math.min(dnd.cardWidth - 14, 180));
+        dnd.offsetY = Math.min(Math.max(e.clientY - rect.top, 10), 28);
+        dnd.cardEl = cardEl;
+        dnd.captureEl = handleEl || null;
+        dnd.taskId = taskId;
+        dnd.orderId = orderId;
+        dnd.sourceYmd = cardEl.dataset.dragSourceYmd || "";
+        dnd.sourceAssignee = cardEl.dataset.dragAssignee || "";
+        dnd.titleText = titleText;
+
+        if (handleEl) {
+            try { handleEl.setPointerCapture(e.pointerId); } catch (_) { /* ignore */ }
+        }
+
+        document.addEventListener("pointermove", onPointerMove);
+        document.addEventListener("pointerup", onPointerUp);
+        document.addEventListener("pointercancel", onPointerCancel);
+        document.addEventListener("keydown", onDragKeyDown, true);
+    };
+
+    // Hỗ trợ bàn phím trợ năng: nhấn Alt + Mũi tên Trái/Phải trên thẻ hoặc nút kéo để lùi/tiến 1 ngày
+    const onContainerKeyDown = async (e) => {
+        if (!e.altKey || (e.key !== "ArrowLeft" && e.key !== "ArrowRight")) return;
+        const cardEl = e.target.closest(".schedule-draggable-card[data-drag-task-id]");
+        if (!cardEl) return;
+        const taskId = cardEl.dataset.dragTaskId;
+        const task = state.tasks.find(t => t.id === taskId);
+        if (!task || !canEditTask(task)) return;
+
+        e.preventDefault();
+        const delta = e.key === "ArrowLeft" ? -1 : 1;
+        const nextYmd = shiftYmdByDays(task.date, delta);
+        if (!nextYmd) return;
+
+        await moveScheduleTaskToDate(taskId, nextYmd);
+        requestAnimationFrame(() => {
+            const escId = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(taskId) : taskId;
+            const movedHandle = document.querySelector(`.schedule-draggable-card[data-drag-task-id="${escId}"] [data-drag-handle]`);
+            movedHandle?.focus({ preventScroll: true });
+        });
+    };
+
+    ["weeklyScheduleContainer", "monthlyCalendarContainer"].forEach(id => {
+        const container = document.getElementById(id);
+        if (!container) return;
+        container.addEventListener("pointerdown", onContainerPointerDown);
+        container.addEventListener("keydown", onContainerKeyDown);
+    });
+}
+
 function updateMyTasksButtonUI() {
     const btn = document.getElementById("btnScheduleMyTasks");
     if (!btn) return;
@@ -4144,6 +4743,8 @@ window.changeMonth = changeMonth;
 window.navigateSchedulePeriod = navigateSchedulePeriod;
 window.setScheduleDensity = setScheduleDensity;
 window.toggleScheduleMemberCollapse = toggleScheduleMemberCollapse;
+window.toggleScheduleDayExpand = toggleScheduleDayExpand;
+window.moveScheduleTaskToDate = moveScheduleTaskToDate;
 window.selectMobileWeekDay = selectMobileWeekDay;
 window.selectMobileMonthDay = selectMobileMonthDay;
 window.refreshScheduleFilters = refreshScheduleFilters;
@@ -4170,6 +4771,7 @@ window.triggerScheduleExcelImport = triggerScheduleExcelImport;
 function initScheduleManager() {
     initNativeDialogs();
     bindScheduleUIEvents();
+    initScheduleDragAndDrop();
     syncTopNavHeightVar();
     updateDensityButtonsUI();
     updateMobileFilterBadge();

@@ -3,7 +3,7 @@
   Strategy: Network-First for HTML/JS/CSS (always fresh code after deploy), Cache fallback when offline.
 */
 
-const CACHE_NAME = 'nevo-task-pwa-v3.7';
+const CACHE_NAME = 'nevo-task-pwa-v3.8';
 const CORE_ASSETS = [
   './index.html',
   './login.html',
@@ -40,8 +40,12 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
+  const isCodeOrMarkup = req.mode === 'navigate'
+    || /\.(html|css|js|mjs)$/i.test(url.pathname)
+    || url.pathname.endsWith('/');
+
   event.respondWith(
-    fetch(req)
+    fetch(req, isCodeOrMarkup ? { cache: 'no-cache' } : undefined)
       .then((networkRes) => {
         if (networkRes && networkRes.status === 200) {
           const clone = networkRes.clone();
@@ -49,6 +53,6 @@ self.addEventListener('fetch', (event) => {
         }
         return networkRes;
       })
-      .catch(() => caches.match(req))
+      .catch(() => caches.match(req, { ignoreSearch: isCodeOrMarkup }))
   );
 });

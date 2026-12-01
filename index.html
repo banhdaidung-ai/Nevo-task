@@ -35,7 +35,7 @@
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&family=Inter:wght@300..700&display=swap" as="style">
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" as="style">
     <!-- Local CSS (critical, loads first) -->
-    <link rel="stylesheet" href="index.css?v=20261201-3">
+    <link rel="stylesheet" href="index.css?v=20261202-1">
     <!-- Tailwind CSS (render-blocking, required for layout) -->
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <!-- Non-critical JS: defer to load AFTER HTML parsing -->
@@ -1808,6 +1808,9 @@
                         <button type="button" onclick="window.navigateSchedulePeriod(1)" aria-label="Kỳ sau" class="p-1 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-500 hover:text-primary transition-all"><span class="material-symbols-outlined text-[18px]">chevron_right</span></button>
                     </div>
                     <span id="schedulePeriodLabel" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 text-primary text-xs font-black tracking-tight">Tuần hiện tại</span>
+                    <span class="hidden xl:inline-flex items-center gap-1 text-[11px] font-semibold text-slate-400 dark:text-slate-500">
+                        <span class="material-symbols-outlined text-[14px]" aria-hidden="true">drag_indicator</span>Kéo thả thẻ sang cột khác để đổi ngày
+                    </span>
                 </div>
                 <div class="flex flex-wrap items-center gap-2 sm:gap-3">
                     <div class="hidden md:inline-flex items-center bg-white dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm" role="group" aria-label="Mật độ hiển thị lịch tuần">
@@ -4114,7 +4117,7 @@
 <script type="module" src="security-utils.js?v=20261201-1"></script>
 <script type="module" src="main.js?v=20261201-2"></script>
 <script type="module" src="orders-manager.js?v=20261201-2"></script>
-<script type="module" src="schedule-manager.js?v=20261201-3"></script>
+<script type="module" src="schedule-manager.js?v=20261202-1"></script>
 <script type="module" src="notifications-palette.js?v=20261201-2"></script>
 <script type="module" src="collaboration-kanban.js?v=20261201-2"></script>
 
