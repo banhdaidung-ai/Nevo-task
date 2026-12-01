@@ -50,54 +50,78 @@ onSnapshot(qRoles, (snap) => {
     if (typeof window.refreshPermissionUI === 'function') window.refreshPermissionUI();
 }, (err) => console.warn("Roles sync warning:", err));
 
+// Helper: đồng bộ nội dung chế độ Toàn màn hình về khung soạn thảo gốc trước khi lưu
+function _syncFullscreenEditorBack(editorId) {
+    const overlay = document.getElementById('editorFullscreenOverlay');
+    if (!overlay) return;
+    const fsEditor = overlay.querySelector('.fs-editor');
+    const original = window._fsOriginalEditor;
+    if (fsEditor && original && original.id === editorId) {
+        original.innerHTML = fsEditor.innerHTML;
+    }
+}
+
+// Helper: dung lượng chuỗi (KB, làm tròn lên)
+function _contentSizeKB(str) {
+    return Math.ceil(new Blob([String(str || '')]).size / 1024);
+}
+
+// Helper: rút gọn ảnh base64 quá lớn trong bản ghi lịch sử để không vượt giới hạn 1MB của Firestore
+function _truncateBase64ForHistory(val) {
+    if (typeof val !== 'string') return val;
+    return val.replace(/(data:image\/[a-z0-9.+-]+;base64,)[A-Za-z0-9+/=\s]+/gi, '$1TRUNCATED');
+}
+
 // Middleware: Cập nhật đơn hàng kèm lưu lịch sử thay đổi (order_history)
+// LƯU Ý: lỗi ghi đơn hàng chính (updateDoc) được ném ra ngoài để nơi gọi giữ nguyên hộp thoại và báo lỗi thật.
 window.updateOrderWithHistory = async function(orderId, updateData) {
-    if (!db) return;
-    try {
-        const orderRef = doc(db, "orders", orderId);
-        const snap = await getDoc(orderRef);
-        if (!snap.exists()) return;
-        const oldData = snap.data();
-        const userName = localStorage.getItem('nevo_user_name') || localStorage.getItem('nevo_user') || 'Hệ thống';
-        const changes = {};
-        const skipFields = ['updatedAt', 'lastUpdatedBy'];
-        const fieldLabels = {
-            'status': 'Trạng thái', 'title': 'Tiêu đề', 'requester': 'Người yêu cầu',
-            'department': 'Phòng ban', 'content': 'Nội dung', 'deadline': 'Hạn chót',
-            'deployDate': 'Ngày triển khai', 'category': 'Hạng mục', 'stylist': 'Stylist',
-            'assignedVideo': 'Video Editor', 'assignedPhoto': 'Photographer', 'assignedDesign': 'Designer',
-            'costs': 'Chi phí chi tiết', 'totalCost': 'Tổng chi phí', 'note': 'Ghi chú'
-        };
-        for (const key in updateData) {
-            if (skipFields.includes(key)) continue;
-            if (JSON.stringify(oldData[key]) !== JSON.stringify(updateData[key])) {
-                changes[key] = {
-                    label: fieldLabels[key] || key,
-                    old_value: (oldData[key] === undefined || oldData[key] === null) ? 'Trống' : oldData[key],
-                    new_value: (updateData[key] === undefined || updateData[key] === null) ? 'Trống' : updateData[key]
-                };
-            }
-        }
-        // Auto-stamp SLA stage transitions when status changes
-        const finalPayload = { ...updateData };
-        if (updateData.status && updateData.status !== oldData.status) {
-            finalPayload.stageTimestamps = {
-                ...(oldData.stageTimestamps || {}),
-                [updateData.status]: new Date().toISOString()
+    if (!db) throw new Error('Không thể kết nối cơ sở dữ liệu.');
+    if (!orderId) throw new Error('Thiếu mã định danh đơn hàng.');
+    const orderRef = doc(db, "orders", orderId);
+    const snap = await getDoc(orderRef);
+    if (!snap.exists()) throw new Error('Không tìm thấy đơn hàng (có thể đã bị xóa).');
+    const oldData = snap.data();
+    const userName = localStorage.getItem('nevo_user_name') || localStorage.getItem('nevo_user') || 'Hệ thống';
+    const changes = {};
+    const skipFields = ['updatedAt', 'lastUpdatedBy'];
+    const fieldLabels = {
+        'status': 'Trạng thái', 'title': 'Tiêu đề', 'requester': 'Người yêu cầu',
+        'department': 'Phòng ban', 'content': 'Nội dung', 'deadline': 'Hạn chót',
+        'deployDate': 'Ngày triển khai', 'category': 'Hạng mục', 'stylist': 'Stylist',
+        'assignedVideo': 'Video Editor', 'assignedPhoto': 'Photographer', 'assignedDesign': 'Designer',
+        'costs': 'Chi phí chi tiết', 'totalCost': 'Tổng chi phí', 'note': 'Ghi chú'
+    };
+    for (const key in updateData) {
+        if (skipFields.includes(key)) continue;
+        if (JSON.stringify(oldData[key]) !== JSON.stringify(updateData[key])) {
+            changes[key] = {
+                label: fieldLabels[key] || key,
+                old_value: (oldData[key] === undefined || oldData[key] === null) ? 'Trống' : oldData[key],
+                new_value: (updateData[key] === undefined || updateData[key] === null) ? 'Trống' : updateData[key]
             };
-            if (updateData.status === 'Hoàn thành') {
-                finalPayload.completedAt = finalPayload.completedAt || new Date().toISOString();
-            }
         }
+    }
+    // Auto-stamp SLA stage transitions when status changes
+    const finalPayload = { ...updateData };
+    if (updateData.status && updateData.status !== oldData.status) {
+        finalPayload.stageTimestamps = {
+            ...(oldData.stageTimestamps || {}),
+            [updateData.status]: new Date().toISOString()
+        };
+        if (updateData.status === 'Hoàn thành') {
+            finalPayload.completedAt = finalPayload.completedAt || new Date().toISOString();
+        }
+    }
 
-        // Thực hiện cập nhật
-        await updateDoc(orderRef, {
-            ...finalPayload,
-            updatedAt: serverTimestamp(),
-            lastUpdatedBy: userName
-        });
+    // Thực hiện cập nhật (KHÔNG nuốt lỗi)
+    await updateDoc(orderRef, {
+        ...finalPayload,
+        updatedAt: serverTimestamp(),
+        lastUpdatedBy: userName
+    });
 
-        // Reverse sync to New Products if order just completed
+    // Các tác vụ phụ: lỗi ở đây không làm hỏng việc lưu đơn hàng chính
+    try {
         if (updateData.status === 'Hoàn thành' && oldData.status !== 'Hoàn thành' && typeof window.syncCompletedOrderToProducts === 'function') {
             window.syncCompletedOrderToProducts({ id: orderId, ...oldData, ...finalPayload }, finalPayload.deliverableUrl || oldData.deliverableUrl || '');
         }
@@ -112,22 +136,39 @@ window.updateOrderWithHistory = async function(orderId, updateData) {
                 webhookEvent: 'order_status'
             });
         }
-        // Nếu có thay đổi thực sự, lưu vào order_history
+    } catch (sideErr) { console.warn('Order side-effect warning:', sideErr); }
+
+    // Nếu có thay đổi thực sự, lưu vào order_history
+    try {
         const changeKeys = Object.keys(changes);
         if (changeKeys.length > 0) {
-            await addDoc(collection(db, "order_history"), {
+            let historyChanges = changes;
+            let contentTruncated = false;
+            if (new Blob([JSON.stringify(changes)]).size > 700 * 1024) {
+                historyChanges = {};
+                changeKeys.forEach(k => {
+                    historyChanges[k] = {
+                        ...changes[k],
+                        old_value: _truncateBase64ForHistory(changes[k].old_value),
+                        new_value: _truncateBase64ForHistory(changes[k].new_value)
+                    };
+                });
+                contentTruncated = true;
+            }
+            const historyDoc = {
                 orderId: orderId,
                 orderCode: oldData.code || 'N/A',
                 operator: userName,
                 timestamp: serverTimestamp(),
-                changes: changes
-            });
-            // Log activity
+                changes: historyChanges
+            };
+            if (contentTruncated) historyDoc.contentTruncated = true;
+            await addDoc(collection(db, "order_history"), historyDoc);
             if (window.logActivity) {
                 window.logActivity('update', `Sửa đơn ${oldData.code}`, `Thay đổi ${changeKeys.length} trường`, orderId, oldData.code);
             }
         }
-    } catch (e) { console.error("Order History Error:", e); }
+    } catch (histErr) { console.warn('Order History Error:', histErr); }
 };
 
 window.openHistoryDrawer = async function(orderId, orderCode) {
@@ -284,6 +325,13 @@ window.applyRestoreOrder = async function(orderId, historyId, timeLabel) {
             const oldVal = changes[key].old_value;
             restoreData[key] = oldVal === 'Trống' ? (key === 'totalCost' ? 0 : '') : oldVal;
         });
+
+        // Bản ghi lịch sử đã rút gọn ảnh base64 lớn → không ghi đè nội dung hiện tại bằng dữ liệu bị cắt
+        if (historyItem.contentTruncated && Object.prototype.hasOwnProperty.call(restoreData, 'content')) {
+            delete restoreData.content;
+            showToast('Lưu ý khôi phục', 'Bản ghi lịch sử này đã rút gọn ảnh base64 lớn nên bỏ qua khôi phục phần nội dung.', 'warning', 'warning');
+            if (Object.keys(restoreData).length === 0) return;
+        }
 
         // Cập nhật đơn hàng gốc
         await updateDoc(doc(db, "orders", orderId), restoreData);
@@ -629,8 +677,18 @@ window.handleCreateOrder = async function() {
     const department = document.getElementById('department').value;
     const requester = document.getElementById('requester').value;
     const deadline = document.getElementById('deadline').value;
-    const content = document.getElementById('orderEditor').innerHTML;
-    
+    _syncFullscreenEditorBack('orderEditor');
+    const orderEditorEl = document.getElementById('orderEditor');
+    if (orderEditorEl.querySelector('[data-img-uploading="1"]')) {
+        showToast('Ảnh đang tải lên', 'Vui lòng đợi ảnh tải xong rồi hãy tạo đơn.', 'hourglass_top', 'warning');
+        return;
+    }
+    const content = orderEditorEl.innerHTML;
+    const contentSizeKB = _contentSizeKB(content);
+    if (contentSizeKB > 900) {
+        showToast('Nội dung quá lớn!', `Nội dung đang là ${contentSizeKB} KB, vượt giới hạn lưu trữ 1MB. Hãy xóa bớt ảnh/bảng hoặc dùng nút "Chèn ảnh" để tải ảnh lên máy chủ ảnh.`, 'error', 'error');
+        return;
+    }
     // Removed fields default to empty
     const deployDate = '';
     const stylist = '';
@@ -1559,7 +1617,6 @@ window.renderWeeklyBoard = function() {
                     deadline: order.deadline, 
                     deployDate: order.deployDate,
                     orderDate: order.orderDate || order.createdAt,
-                    content: order.content,
                     category: order.category,
                     stylist: order.stylist,
                     assignedVideo: order.assignedVideo,
@@ -1582,7 +1639,7 @@ window.renderWeeklyBoard = function() {
                 }
 
                 cardsHtml += `
-                    <div class="weekly-card bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl p-3 shadow-sm hover:shadow-md transition-all group relative cursor-pointer" onclick="openEditModal('${dataStr}')">
+                    <div class="weekly-card bg-white dark:bg-slate-800 border border-slate-200/80 dark:border-slate-700 rounded-xl p-3 shadow-sm hover:shadow-md transition-all group relative cursor-pointer" onclick="openEditModal('${escapeJsStr(order.id)}')">
                         <div class="flex items-center justify-between gap-1 mb-1.5">
                             <span class="font-headline font-black text-xs text-primary hover:underline" onclick="event.stopPropagation(); openHistoryDrawer('${order.id}', '${order.code}')" title="Xem lịch sử">
                                 ${order.code || '-'}
@@ -2129,7 +2186,6 @@ window.renderOrdersTable = function() {
             deadline: data.deadline, 
             deployDate: data.deployDate,
             orderDate: data.orderDate || data.createdAt,
-            content: data.content,
             category: data.category,
             stylist: data.stylist,
             assignedVideo: data.assignedVideo,
@@ -2183,8 +2239,8 @@ window.renderOrdersTable = function() {
                         <span class="display-val">${getCategoryBadge(data.category)}</span>
                     </td>
                     <td class="max-w-[200px] ${checkPermission('title') ? 'cursor-pointer hover:bg-slate-100/50' : 'cursor-default'} transition-all" 
-                        ${checkPermission('title') ? `onclick="openEditModal('${dataStr}')"` : ''}
-                        onmouseenter="window.showPremiumTooltip(event, '${safeEncodeForAttr(data.title || '-')}', '${safeEncodeForAttr(data.content || '-')}')"
+                        ${checkPermission('title') ? `onclick="openEditModal('${escapeJsStr(data.id)}')"` : ''}
+                        onmouseenter="window.showOrderTooltip(event, '${escapeJsStr(data.id)}')"
                         onmouseleave="window.hidePremiumTooltip()">
                         <div class="display-val">
                             <div class="text-[13px] font-bold text-slate-700 truncate">${safeAttr(data.title || '-')}</div>
@@ -2226,7 +2282,7 @@ window.renderOrdersTable = function() {
                     </td>
                     <td class="text-right">
                         <div class="flex items-center justify-end gap-1">
-                            ${checkPermission('orders_edit_any') ? `<button onclick="openEditModal('${dataStr}')" class="p-1.5 hover:bg-slate-100 rounded-full hover:text-primary transition-all"><span class="material-symbols-outlined text-[18px]">edit</span></button>` : ''}
+                            ${checkPermission('orders_edit_any') ? `<button onclick="openEditModal('${escapeJsStr(data.id)}')" class="p-1.5 hover:bg-slate-100 rounded-full hover:text-primary transition-all"><span class="material-symbols-outlined text-[18px]">edit</span></button>` : ''}
                             ${checkPermission('delete') ? `<button onclick="deleteOrder('${data.id}', '${data.code}')" class="p-1.5 hover:bg-red-50 rounded-full hover:text-red-600 transition-all"><span class="material-symbols-outlined text-[18px]">delete</span></button>` : ''}
                         </div>
                     </td>
@@ -2507,12 +2563,33 @@ window.deleteOrder = async function(id, code) {
     }
 };
 
-window.openEditModal = async function(dataStr) {
+// Nhận: orderId (chuỗi), chuỗi JSON đã encodeURIComponent (tương thích cũ) hoặc object đơn hàng.
+// Luôn ưu tiên bản ghi mới nhất từ window.allOrdersData.
+window.openEditModal = async function(orderRef) {
     if (!checkPermission('orders_edit_any')) {
         showToast('Từ chối!', 'Bạn không có quyền chỉnh sửa đơn hàng.', 'block', 'error');
         return;
     }
-    const data = JSON.parse(decodeURIComponent(dataStr));
+    let parsedData = null;
+    let targetId = '';
+    if (orderRef && typeof orderRef === 'object') {
+        parsedData = orderRef;
+        targetId = orderRef.id;
+    } else if (typeof orderRef === 'string') {
+        let decoded = orderRef;
+        try { decoded = decodeURIComponent(orderRef); } catch (e) { decoded = orderRef; }
+        if (decoded.trim().startsWith('{')) {
+            try { parsedData = JSON.parse(decoded); targetId = parsedData.id; } catch (e) { parsedData = null; }
+        } else {
+            targetId = decoded.trim();
+        }
+    }
+    const liveOrder = (window.allOrdersData || []).find(o => o.id === targetId);
+    const data = liveOrder || parsedData;
+    if (!data || !data.id) {
+        showToast('Lỗi!', 'Không tìm thấy dữ liệu đơn hàng để chỉnh sửa.', 'error', 'error');
+        return;
+    }
     
     document.getElementById('editOrderId').value = data.id;
     document.getElementById('editOrderCode').value = data.code || '';
@@ -2520,8 +2597,8 @@ window.openEditModal = async function(dataStr) {
     document.getElementById('editOrderStatus').value = data.status || 'Chờ duyệt';
     document.getElementById('editOrderTitle').value = data.title || '';
     document.getElementById('editOrderRequester').value = data.requester || '';
-    document.getElementById('editOrderDeadline').value = data.deadline || '';
-    document.getElementById('editOrderDeployDate').value = data.deployDate || '';
+    document.getElementById('editOrderDeadline').value = toLocalYMD(data.deadline) || '';
+    document.getElementById('editOrderDeployDate').value = toLocalYMD(data.deployDate) || '';
     
     let allowedEditCats = window.orderCategoriesData ? [...window.orderCategoriesData] : [];
     if (typeof window.checkOrderWindowOpen === 'function') {
@@ -2562,7 +2639,7 @@ window.openEditModal = async function(dataStr) {
     if (costDisplayEl) {
         const adjustBtn = costDisplayEl.querySelector('.flex.items-center.gap-2');
         if (canEditCosts) {
-            const dataStrEncoded = encodeURIComponent(JSON.stringify(data));
+            const dataStrEncoded = encodeURIComponent(JSON.stringify({ id: data.id, code: data.code }));
             costDisplayEl.onclick = () => window.openCostModal(dataStrEncoded);
             costDisplayEl.classList.add('cursor-pointer', 'hover:bg-emerald-100');
             costDisplayEl.classList.remove('cursor-default');
@@ -2608,10 +2685,13 @@ window.openEditModal = async function(dataStr) {
     modal.classList.remove('hidden');
     modal.classList.add('flex');
 
+    // Khung soạn thảo mục tiêu của các nút Chèn ảnh/link/bảng khi mở popup Sửa đơn
+    window.lastFocusedEditorId = 'editOrderContent';
+    if (window._editorSavedRanges) delete window._editorSavedRanges.editOrderContent;
+
     // Load real-time Collaboration, Proofing, Model Booking & Schedule Sync panels
-    const liveOrder = (window.allOrdersData || []).find(o => o.id === data.id) || data;
     if (typeof window.openOrderCollaborationPanel === 'function') {
-        window.openOrderCollaborationPanel(liveOrder);
+        window.openOrderCollaborationPanel(data);
     }
 };
 
@@ -2748,10 +2828,21 @@ window.saveEditOrder = async function() {
     const assignedDesign = document.getElementById('editOrderDesign').value;
     const department = document.getElementById('editOrderDepartment').value;
     const note = document.getElementById('editOrderNote').value;
-    const content = document.getElementById('editOrderContent').innerHTML;
+    _syncFullscreenEditorBack('editOrderContent');
+    const editContentEl = document.getElementById('editOrderContent');
+    const content = editContentEl.innerHTML;
 
     if (!title || !requester || !deadline) {
         showToast('Lỗi!', 'Vui lòng điền đủ các trường bắt buộc.', 'error', 'error');
+        return;
+    }
+    if (editContentEl.querySelector('[data-img-uploading="1"]')) {
+        showToast('Ảnh đang tải lên', 'Vui lòng đợi ảnh tải xong rồi hãy lưu thay đổi.', 'hourglass_top', 'warning');
+        return;
+    }
+    const contentSizeKB = _contentSizeKB(content);
+    if (contentSizeKB > 900) {
+        showToast('Nội dung quá lớn!', `Nội dung đang là ${contentSizeKB} KB, vượt giới hạn lưu trữ 1MB. Hãy xóa bớt ảnh/bảng hoặc dùng nút "Chèn ảnh" để tải ảnh lên máy chủ ảnh.`, 'error', 'error');
         return;
     }
 
@@ -2780,9 +2871,15 @@ window.saveEditOrder = async function() {
             updatePayload.bookedModels = window.getSelectedBookedModels();
         }
         await window.updateOrderWithHistory(id, updatePayload);
-        
-        btn.innerHTML = originalText;
-        btn.disabled = false;
+
+        // Đóng chế độ Toàn màn hình (nếu đang mở) rồi đóng popup
+        const fsOverlay = document.getElementById('editorFullscreenOverlay');
+        if (fsOverlay) {
+            fsOverlay.remove();
+            document.body.style.overflow = '';
+            window._fsOriginalEditor = null;
+            window._fsContainerId = null;
+        }
         window.closeEditModal();
         showToast('Thành công!', 'Đã cập nhật dữ liệu đơn ' + code + '.', 'check_circle', 'success');
         
@@ -2792,9 +2889,19 @@ window.saveEditOrder = async function() {
         }
     } catch (error) {
         console.error("Lỗi cập nhật:", error);
+        const msg = String(error?.message || error?.code || '');
+        const isSizeErr = /maximum size|longer than|1048487|1048576|resource-exhausted|too large/i.test(msg) || error?.code === 'resource-exhausted';
+        showToast(
+            'Lỗi!',
+            isSizeErr
+                ? `Không thể lưu vì nội dung vượt giới hạn dung lượng 1MB (hiện ${contentSizeKB} KB). Hãy xóa bớt ảnh/bảng rồi lưu lại.`
+                : ('Không thể cập nhật đơn hàng. ' + (msg ? `(${msg})` : '')),
+            'error',
+            'error'
+        );
+    } finally {
         btn.innerHTML = originalText;
         btn.disabled = false;
-        showToast('Lỗi!', 'Không thể cập nhật đơn hàng.', 'error', 'error');
     }
 };
 

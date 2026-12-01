@@ -2673,40 +2673,40 @@
                         </label>
                         <div id="orderEditorContainer" class="editor-container border border-outline-variant/30 rounded-lg overflow-hidden">
                             <div class="w-full bg-surface-container-high border-b border-outline-variant/30 flex flex-wrap items-center gap-1 p-2">
-                                <button onclick="editorCmd('bold')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="In đậm">
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('bold', null, 'orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="In đậm">
                                     <span class="material-symbols-outlined text-lg">format_bold</span>
                                 </button>
-                                <button onclick="editorCmd('italic')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="In nghiêng">
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('italic', null, 'orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="In nghiêng">
                                     <span class="material-symbols-outlined text-lg">format_italic</span>
                                 </button>
-                                <button onclick="editorCmd('underline')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Gạch chân">
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('underline', null, 'orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Gạch chân">
                                     <span class="material-symbols-outlined text-lg">format_underlined</span>
                                 </button>
                                 <div class="w-px h-6 bg-outline-variant/30 mx-1"></div>
-                                <button onclick="editorCmd('insertUnorderedList')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Danh sách">
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('insertUnorderedList', null, 'orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Danh sách">
                                     <span class="material-symbols-outlined text-lg">format_list_bulleted</span>
                                 </button>
-                                <button onclick="editorCmd('insertOrderedList')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Danh sách số">
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('insertOrderedList', null, 'orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Danh sách số">
                                     <span class="material-symbols-outlined text-lg">format_list_numbered</span>
                                 </button>
                                 <div class="w-px h-6 bg-outline-variant/30 mx-1"></div>
-                                <button onclick="editorCmd('justifyLeft')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Căn trái">
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('justifyLeft', null, 'orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Căn trái">
                                     <span class="material-symbols-outlined text-lg">format_align_left</span>
                                 </button>
-                                <button onclick="editorCmd('justifyCenter')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Căn giữa">
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('justifyCenter', null, 'orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Căn giữa">
                                     <span class="material-symbols-outlined text-lg">format_align_center</span>
                                 </button>
-                                <button onclick="editorCmd('justifyRight')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Căn phải">
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('justifyRight', null, 'orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Căn phải">
                                     <span class="material-symbols-outlined text-lg">format_align_right</span>
                                 </button>
                                 <div class="w-px h-6 bg-outline-variant/30 mx-1"></div>
-                                <button onclick="editorInsertLink()" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Chèn liên kết">
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorInsertLink('orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Chèn liên kết">
                                     <span class="material-symbols-outlined text-lg">link</span>
                                 </button>
-                                <button onclick="editorInsertImage()" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Chèn hình ảnh">
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorInsertImage('orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Chèn hình ảnh">
                                     <span class="material-symbols-outlined text-lg">image</span>
                                 </button>
-                                 <button onclick="editorInsertTable()" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Chèn bảng tính">
+                                 <button type="button" onmousedown="event.preventDefault()" onclick="editorInsertTable('orderEditor')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors" title="Chèn bảng tính">
                                     <span class="material-symbols-outlined text-lg">table_view</span>
                                 </button>
                                  <button onclick="toggleEditorFullscreen('orderEditorContainer')" class="p-1.5 hover:bg-surface-container-highest rounded text-on-surface-variant transition-colors ml-auto" title="Toàn màn hình">
@@ -3319,20 +3319,20 @@
                         </div>
                         <div id="editOrderEditorContainer" class="editor-container w-full bg-[#e8eefc] rounded-[16px] overflow-hidden border border-outline-variant/30 transition-all flex flex-col">
                             <div class="bg-[#dce4f7] px-3 py-2 flex flex-wrap items-center gap-1 p-2 border-b border-white/40 flex-shrink-0">
-                                <button onclick="editorCmd('bold')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="In đậm"><span class="material-symbols-outlined text-[18px]">format_bold</span></button>
-                                <button onclick="editorCmd('italic')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="In nghiêng"><span class="material-symbols-outlined text-[18px]">format_italic</span></button>
-                                <button onclick="editorCmd('underline')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Gạch chân"><span class="material-symbols-outlined text-[18px]">format_underlined</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('bold', null, 'editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="In đậm"><span class="material-symbols-outlined text-[18px]">format_bold</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('italic', null, 'editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="In nghiêng"><span class="material-symbols-outlined text-[18px]">format_italic</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('underline', null, 'editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Gạch chân"><span class="material-symbols-outlined text-[18px]">format_underlined</span></button>
                                 <div class="w-[1px] h-4 bg-slate-400/30 mx-1"></div>
-                                <button onclick="editorCmd('insertUnorderedList')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Danh sách"><span class="material-symbols-outlined text-[18px]">format_list_bulleted</span></button>
-                                <button onclick="editorCmd('insertOrderedList')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Danh sách số"><span class="material-symbols-outlined text-[18px]">format_list_numbered</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('insertUnorderedList', null, 'editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Danh sách"><span class="material-symbols-outlined text-[18px]">format_list_bulleted</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('insertOrderedList', null, 'editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Danh sách số"><span class="material-symbols-outlined text-[18px]">format_list_numbered</span></button>
                                 <div class="w-[1px] h-4 bg-slate-400/30 mx-1"></div>
-                                <button onclick="editorCmd('justifyLeft')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Căn trái"><span class="material-symbols-outlined text-[18px]">format_align_left</span></button>
-                                <button onclick="editorCmd('justifyCenter')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Căn giữa"><span class="material-symbols-outlined text-[18px]">format_align_center</span></button>
-                                <button onclick="editorCmd('justifyRight')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Căn phải"><span class="material-symbols-outlined text-[18px]">format_align_right</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('justifyLeft', null, 'editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Căn trái"><span class="material-symbols-outlined text-[18px]">format_align_left</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('justifyCenter', null, 'editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Căn giữa"><span class="material-symbols-outlined text-[18px]">format_align_center</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('justifyRight', null, 'editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Căn phải"><span class="material-symbols-outlined text-[18px]">format_align_right</span></button>
                                 <div class="w-[1px] h-4 bg-slate-400/30 mx-1"></div>
-                                <button onclick="editorInsertLink()" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Chèn link"><span class="material-symbols-outlined text-[18px]">link</span></button>
-                                <button onclick="editorInsertImage()" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Chèn ảnh"><span class="material-symbols-outlined text-[18px]">image</span></button>
-                                <button onclick="editorInsertTable()" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Chèn bảng"><span class="material-symbols-outlined text-[18px]">table_view</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorInsertLink('editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Chèn link"><span class="material-symbols-outlined text-[18px]">link</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorInsertImage('editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Chèn ảnh"><span class="material-symbols-outlined text-[18px]">image</span></button>
+                                <button type="button" onmousedown="event.preventDefault()" onclick="editorInsertTable('editOrderContent')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors" title="Chèn bảng"><span class="material-symbols-outlined text-[18px]">table_view</span></button>
                                 <button onclick="toggleEditorFullscreen('editOrderEditorContainer')" class="p-1.5 hover:bg-white/60 rounded-lg text-slate-700 transition-colors ml-auto" title="Toàn màn hình">
                                      <span class="material-symbols-outlined text-lg">fullscreen</span>
                                 </button>
@@ -4087,12 +4087,12 @@
         window._pendingScheduleAction = { type: 'bulk', opts: opts || {} };
     };
 </script>
-<script type="module" src="security-utils.js?v=20261120-2"></script>
+<script type="module" src="security-utils.js?v=20261201-1"></script>
 <script type="module" src="main.js?v=20261120-2"></script>
-<script type="module" src="orders-manager.js?v=20261120-2"></script>
+<script type="module" src="orders-manager.js?v=20261201-1"></script>
 <script type="module" src="schedule-manager.js?v=20261130-3"></script>
 <script type="module" src="notifications-palette.js?v=20261120-2"></script>
-<script type="module" src="collaboration-kanban.js?v=20261130-2"></script>
+<script type="module" src="collaboration-kanban.js?v=20261201-1"></script>
 
 <!-- ====== JAVASCRIPT ====== -->
 <script>
@@ -4465,7 +4465,7 @@
             } else {
                 const targetOrder = (window.allOrdersData || []).find(o => o.id === orderId);
                 if (targetOrder && typeof window.openEditModal === 'function') {
-                    window.openEditModal(encodeURIComponent(JSON.stringify(targetOrder)));
+                    window.openEditModal(targetOrder.id);
                 }
             }
         }, 320);
@@ -4631,17 +4631,64 @@
 
     // ===== Rich Text Editor Logic =====
     window.lastFocusedEditorId = 'orderEditor';
-    
+    window._editorSavedRanges = {};
+    const RICH_EDITOR_IDS = ['orderEditor', 'editOrderContent', 'fsEditorContent'];
+
     document.addEventListener('focusin', (e) => {
         if (e.target && e.target.contentEditable === 'true') {
             window.lastFocusedEditorId = e.target.id;
         }
     });
 
-    window.editorCmd = function(cmd, val = null) {
-        const editor = document.getElementById(window.lastFocusedEditorId);
-        if (editor) editor.focus();
+    // Ghi nhớ vị trí con trỏ gần nhất trong từng khung soạn thảo (để nút Chèn ảnh/link/bảng chèn đúng chỗ)
+    function saveEditorRange() {
+        const sel = window.getSelection();
+        if (!sel || sel.rangeCount === 0) return;
+        const range = sel.getRangeAt(0);
+        RICH_EDITOR_IDS.forEach(id => {
+            const ed = document.getElementById(id);
+            if (ed && ed.contains(range.commonAncestorContainer)) {
+                window._editorSavedRanges[id] = range.cloneRange();
+            }
+        });
+    }
+    document.addEventListener('selectionchange', saveEditorRange);
+
+    // Xác định khung soạn thảo mục tiêu: explicitId -> khung vừa focus -> popup Sửa đơn đang mở -> trang Tạo đơn
+    window.getTargetEditor = function(explicitId = null) {
+        const modal = document.getElementById('editOrderModal');
+        const modalOpen = !!modal && !modal.classList.contains('hidden');
+        const candidates = [explicitId, window.lastFocusedEditorId, modalOpen ? 'editOrderContent' : null, 'orderEditor'];
+        for (const id of candidates) {
+            if (!id) continue;
+            const el = document.getElementById(id);
+            if (el && el.isConnected && el.contentEditable === 'true') return el;
+        }
+        return null;
+    };
+
+    function restoreEditorSelection(editor, explicitRange = null) {
+        editor.focus();
+        const sel = window.getSelection();
+        let r = (explicitRange && editor.contains(explicitRange.commonAncestorContainer))
+            ? explicitRange
+            : window._editorSavedRanges[editor.id];
+        if (!r || !editor.contains(r.commonAncestorContainer)) {
+            r = document.createRange();
+            r.selectNodeContents(editor);
+            r.collapse(false);
+        }
+        sel.removeAllRanges();
+        sel.addRange(r);
+        return r;
+    }
+
+    window.editorCmd = function(cmd, val = null, explicitEditorId = null) {
+        const editor = window.getTargetEditor(explicitEditorId);
+        if (!editor) return;
+        restoreEditorSelection(editor);
         document.execCommand(cmd, false, val);
+        saveEditorRange();
     };
 
     window._fsOriginalEditor = null;
@@ -4656,6 +4703,9 @@
             }
             existing.remove();
             document.body.style.overflow = '';
+            if (window._fsOriginalEditor && window._fsOriginalEditor.id) {
+                window.lastFocusedEditorId = window._fsOriginalEditor.id;
+            }
             window._fsOriginalEditor = null;
             window._fsContainerId = null;
             return;
@@ -4675,20 +4725,20 @@
         const toolbar = document.createElement('div');
         toolbar.className = 'fs-toolbar';
         toolbar.innerHTML = `
-            <button onclick="editorCmd('bold')" title="In đậm"><span class="material-symbols-outlined">format_bold</span></button>
-            <button onclick="editorCmd('italic')" title="In nghiêng"><span class="material-symbols-outlined">format_italic</span></button>
-            <button onclick="editorCmd('underline')" title="Gạch chân"><span class="material-symbols-outlined">format_underlined</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('bold', null, 'fsEditorContent')" title="In đậm"><span class="material-symbols-outlined">format_bold</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('italic', null, 'fsEditorContent')" title="In nghiêng"><span class="material-symbols-outlined">format_italic</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('underline', null, 'fsEditorContent')" title="Gạch chân"><span class="material-symbols-outlined">format_underlined</span></button>
             <div style="width:1px;height:20px;background:#cbd5e1;margin:0 6px"></div>
-            <button onclick="editorCmd('insertUnorderedList')" title="Danh sách"><span class="material-symbols-outlined">format_list_bulleted</span></button>
-            <button onclick="editorCmd('insertOrderedList')" title="Số thứ tự"><span class="material-symbols-outlined">format_list_numbered</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('insertUnorderedList', null, 'fsEditorContent')" title="Danh sách"><span class="material-symbols-outlined">format_list_bulleted</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('insertOrderedList', null, 'fsEditorContent')" title="Số thứ tự"><span class="material-symbols-outlined">format_list_numbered</span></button>
             <div style="width:1px;height:20px;background:#cbd5e1;margin:0 6px"></div>
-            <button onclick="editorCmd('justifyLeft')" title="Căn trái"><span class="material-symbols-outlined">format_align_left</span></button>
-            <button onclick="editorCmd('justifyCenter')" title="Căn giữa"><span class="material-symbols-outlined">format_align_center</span></button>
-            <button onclick="editorCmd('justifyRight')" title="Căn phải"><span class="material-symbols-outlined">format_align_right</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('justifyLeft', null, 'fsEditorContent')" title="Căn trái"><span class="material-symbols-outlined">format_align_left</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('justifyCenter', null, 'fsEditorContent')" title="Căn giữa"><span class="material-symbols-outlined">format_align_center</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorCmd('justifyRight', null, 'fsEditorContent')" title="Căn phải"><span class="material-symbols-outlined">format_align_right</span></button>
             <div style="width:1px;height:20px;background:#cbd5e1;margin:0 6px"></div>
-            <button onclick="editorInsertLink()" title="Chèn link"><span class="material-symbols-outlined">link</span></button>
-            <button onclick="editorInsertImage()" title="Chèn ảnh"><span class="material-symbols-outlined">image</span></button>
-            <button onclick="editorInsertTable()" title="Chèn bảng"><span class="material-symbols-outlined">table_view</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorInsertLink('fsEditorContent')" title="Chèn link"><span class="material-symbols-outlined">link</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorInsertImage('fsEditorContent')" title="Chèn ảnh"><span class="material-symbols-outlined">image</span></button>
+            <button type="button" onmousedown="event.preventDefault()" onclick="editorInsertTable('fsEditorContent')" title="Chèn bảng"><span class="material-symbols-outlined">table_view</span></button>
             <button class="fs-close-btn" onclick="toggleEditorFullscreen('${window._inlineEscHtml(containerId)}')">
                 <span class="material-symbols-outlined">fullscreen_exit</span>
                 Thu nhỏ
@@ -4704,6 +4754,7 @@
         fsEditor.addEventListener('focusin', () => {
             window.lastFocusedEditorId = 'fsEditorContent';
         });
+        if (typeof window.attachEditorPasteHandler === 'function') window.attachEditorPasteHandler(fsEditor);
 
         overlay.appendChild(toolbar);
         overlay.appendChild(fsEditor);
@@ -4725,7 +4776,9 @@
         }
     });
 
-    window.editorInsertLink = function() {
+    window.editorInsertLink = function(explicitEditorId = null) {
+        const editor = window.getTargetEditor(explicitEditorId);
+        const editorId = editor ? editor.id : explicitEditorId;
         const url = prompt("Nhập URL liên kết (https://...):");
         if (!url) return;
         const clean = window.safeUrl ? window.safeUrl(url) : (/^https?:\/\//i.test(url.trim()) ? url.trim() : '');
@@ -4733,7 +4786,15 @@
             showToast('URL không hợp lệ', 'Vui lòng nhập đường dẫn http:// hoặc https://', 'warning', 'warning');
             return;
         }
-        window.editorCmd('createLink', clean);
+        const sel = window.getSelection();
+        const savedRange = editor ? window._editorSavedRanges[editor.id] : null;
+        const hasSelectedText = savedRange && !savedRange.collapsed;
+        if (hasSelectedText) {
+            window.editorCmd('createLink', clean, editorId);
+        } else {
+            const esc = window._inlineEscHtml;
+            window.editorCmd('insertHTML', `<a href="${esc(clean)}" target="_blank" rel="noopener noreferrer">${esc(clean)}</a>&nbsp;`, editorId);
+        }
     };
 
     window.compressImageFile = function(file, maxWidth = 1920, maxHeight = 1080, quality = 0.8) {
@@ -4778,55 +4839,150 @@
         });
     };
 
-    window.editorInsertImage = function() {
+    window.fileToDataURL = function(file) {
+        return new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result || ''));
+            reader.onerror = () => reject(new Error('Không đọc được tệp ảnh'));
+            reader.readAsDataURL(file);
+        });
+    };
+
+    // Nén & chèn ảnh vào đúng khung soạn thảo: tải lên ImgBB (dự phòng: ảnh JPEG nhúng nhẹ <= 250KB)
+    window.uploadAndInsertEditorImage = async function(rawFile, explicitEditorId = null, savedRange = null) {
+        const editor = window.getTargetEditor(explicitEditorId);
+        if (!editor || !rawFile) {
+            window.showToast('Không tìm thấy khung soạn thảo', 'Hãy bấm vào khung nội dung rồi thử lại.', 'warning', 'warning');
+            return;
+        }
+        const esc = window._inlineEscHtml;
+        const tempId = 'img-upload-' + Date.now() + '-' + Math.random().toString(36).slice(2, 7);
+        const spinner = '<span class="material-symbols-outlined" style="font-size:14px; vertical-align:middle; animation:spin 1s linear infinite;">progress_activity</span>';
+        const indicatorHtml = (msg) => `<span id="${tempId}" data-img-uploading="1" contenteditable="false" style="display:inline-block; padding:10px; background:#f0f2f5; border-radius:8px; color:#64748b; font-size:12px;">${spinner} ${msg}</span>`;
+
+        restoreEditorSelection(editor, savedRange);
+        document.execCommand('insertHTML', false, indicatorHtml('Đang xử lý và tải ảnh lên...'));
+        let indicator = document.getElementById(tempId);
+        if (!indicator || !editor.contains(indicator)) {
+            if (indicator) indicator.remove();
+            const holder = document.createElement('div');
+            holder.innerHTML = indicatorHtml('Đang xử lý và tải ảnh lên...');
+            editor.appendChild(holder.firstElementChild);
+        }
+
+        const setIndicatorMsg = (msg) => {
+            const ind = document.getElementById(tempId);
+            if (ind) ind.innerHTML = `${spinner} ${msg}`;
+        };
+        const placeImage = (url) => {
+            const imgHtml = `<img src="${esc(url)}" style="max-width:100%; border-radius:8px; margin:8px 0;" alt="Uploaded Image" />`;
+            const ind = document.getElementById(tempId);
+            if (ind) {
+                ind.outerHTML = imgHtml;
+            } else {
+                const target = editor.isConnected ? editor : window.getTargetEditor(explicitEditorId);
+                if (target) target.insertAdjacentHTML('beforeend', imgHtml);
+            }
+        };
+
+        try {
+            const file = await window.compressImageFile(rawFile, 1280, 1280, 0.78);
+            setIndicatorMsg('Đang kết nối máy chủ ảnh...');
+
+            let finalUrl = '';
+            let usedFallback = false;
+            try {
+                const apiKey = 'b1c6cab5532d739ac0473d03c88af140';
+                const formData = new FormData();
+                formData.append('image', file);
+                const response = await fetch(`https://api.imgbb.com/1/upload?key=${apiKey}`, { method: 'POST', body: formData });
+                const result = await response.json();
+                if (!result.success) {
+                    throw new Error(result.error ? result.error.message : 'API Key không hợp lệ hoặc lỗi tải ảnh');
+                }
+                finalUrl = window.safeUrl ? window.safeUrl(result.data.url) : result.data.url;
+                if (!finalUrl) throw new Error('Đường dẫn ảnh trả về không hợp lệ');
+            } catch (uploadErr) {
+                console.warn('ImgBB upload failed, using lightweight inline fallback:', uploadErr);
+                setIndicatorMsg('Máy chủ ảnh lỗi, đang nén ảnh nhẹ để lưu trực tiếp...');
+                let dataUrl = await window.fileToDataURL(await window.compressImageFile(rawFile, 960, 960, 0.65));
+                if (dataUrl.length > 180 * 1024) {
+                    dataUrl = await window.fileToDataURL(await window.compressImageFile(rawFile, 720, 720, 0.55));
+                }
+                if (dataUrl.length > 250 * 1024) {
+                    throw new Error('Không tải được lên máy chủ ảnh và ảnh quá lớn để lưu trực tiếp. Vui lòng thử lại sau.');
+                }
+                finalUrl = window.safeUrl ? window.safeUrl(dataUrl) : dataUrl;
+                if (!finalUrl) throw new Error('Định dạng ảnh không được hỗ trợ');
+                usedFallback = true;
+            }
+
+            placeImage(finalUrl);
+            if (usedFallback) {
+                window.showToast('Đã chèn ảnh (dự phòng)', 'Máy chủ ảnh đang lỗi nên ảnh được nén nhẹ và lưu trực tiếp trong đơn.', 'image', 'warning');
+            } else {
+                window.showToast('Đã chèn ảnh thành công', '', 'image', 'success');
+            }
+        } catch (err) {
+            console.error("Lỗi chèn ảnh:", err);
+            window.showToast('Lỗi tải ảnh', err.message || 'Không thể chèn ảnh', 'error', 'error');
+            const ind = document.getElementById(tempId);
+            if (ind) ind.remove();
+        }
+    };
+
+    window.editorInsertImage = function(explicitEditorId = null) {
+        const editor = window.getTargetEditor(explicitEditorId);
+        const editorId = editor ? editor.id : explicitEditorId;
+        const stored = editor ? window._editorSavedRanges[editor.id] : null;
+        const savedRange = stored ? stored.cloneRange() : null;
+
         const fileInput = document.createElement('input');
         fileInput.type = 'file';
         fileInput.accept = 'image/*';
         fileInput.onchange = async (e) => {
             const rawFile = e.target.files[0];
             if (!rawFile) return;
-
-            const tempId = 'img-upload-' + Date.now();
-            window.editorCmd('insertHTML', `<div id="${tempId}" style="display:inline-block; padding:10px; background:#f0f2f5; border-radius:8px; color:#64748b; font-size:12px;"><span class="material-symbols-outlined" style="font-size:14px; vertical-align:middle; animation:spin 1s linear infinite;">progress_activity</span> Đang xử lý và tải ảnh lên...</div>`);
-
-            try {
-                const file = await window.compressImageFile(rawFile, 1280, 1280, 0.75);
-                const indicator = document.getElementById(tempId);
-                if (indicator) indicator.innerHTML = `<span class="material-symbols-outlined" style="font-size:14px; vertical-align:middle; animation:spin 1s linear infinite;">progress_activity</span> Đang kết nối máy chủ ảnh...`;
-
-                const apiKey = 'b1c6cab5532d739ac0473d03c88af140';
-                const formData = new FormData();
-                formData.append('image', file);
-
-                const response = await fetch(`https://api.imgbb.com/1/upload?key=${apiKey}`, {
-                    method: 'POST',
-                    body: formData
-                });
-                const result = await response.json();
-
-                if (result.success) {
-                    const downloadURL = window.safeUrl ? window.safeUrl(result.data.url) : result.data.url;
-                    const finalIndicator = document.getElementById(tempId);
-                    if (finalIndicator && downloadURL) {
-                        finalIndicator.outerHTML = `<img src="${window._inlineEscHtml(downloadURL)}" style="max-width:100%; border-radius:8px; margin:8px 0;" alt="Uploaded Image" />`;
-                    } else if (downloadURL) {
-                        window.editorCmd('insertImage', downloadURL);
-                    }
-                    window.showToast("Đã chèn ảnh thành công", "success");
-                } else {
-                    throw new Error(result.error ? result.error.message : 'API Key không hợp lệ hoặc lỗi tải ảnh');
-                }
-            } catch (err) {
-                console.error("Lỗi:", err);
-                window.showToast("Lỗi tải ảnh: " + err.message, "error");
-                const indicator = document.getElementById(tempId);
-                if (indicator) indicator.remove();
-            }
+            await window.uploadAndInsertEditorImage(rawFile, editorId, savedRange);
         };
         fileInput.click();
     };
 
-    window.editorInsertTable = function() {
+    // Dán ảnh chụp màn hình (Ctrl/Cmd+V): tự nén & tải lên thay vì nhúng base64 nặng vào đơn
+    window.attachEditorPasteHandler = function(editorEl) {
+        if (!editorEl || editorEl.dataset.pasteBound === '1') return;
+        editorEl.dataset.pasteBound = '1';
+        editorEl.addEventListener('paste', (e) => {
+            const cd = e.clipboardData;
+            if (!cd) return;
+            const imageFiles = Array.from(cd.items || [])
+                .filter(it => it.kind === 'file' && it.type && it.type.startsWith('image/'))
+                .map(it => it.getAsFile())
+                .filter(Boolean);
+            if (imageFiles.length === 0) return;
+
+            // Dán bảng/văn bản (Google Sheets, Excel, Docs...) → để trình duyệt xử lý bình thường
+            const htmlData = cd.getData('text/html') || '';
+            const plainText = (cd.getData('text/plain') || '').trim();
+            const looksLikeTableOrRichText = /<table\b|google-sheets-html-origin/i.test(htmlData)
+                || (plainText.length > 0 && !/\.(png|jpe?g|gif|webp|bmp|heic)$/i.test(plainText));
+            if (looksLikeTableOrRichText) return;
+            e.preventDefault();
+            saveEditorRange();
+            const stored = window._editorSavedRanges[editorEl.id];
+            const savedRange = stored ? stored.cloneRange() : null;
+            (async () => {
+                for (const f of imageFiles) {
+                    await window.uploadAndInsertEditorImage(f, editorEl.id, savedRange);
+                }
+            })();
+        });
+    };
+    ['orderEditor', 'editOrderContent'].forEach(id => window.attachEditorPasteHandler(document.getElementById(id)));
+
+    window.editorInsertTable = function(explicitEditorId = null) {
+        const editor = window.getTargetEditor(explicitEditorId);
+        const editorId = editor ? editor.id : explicitEditorId;
         const rows = Math.min(30, Math.max(1, parseInt(prompt("Số hàng:", "3"), 10) || 0));
         const cols = Math.min(15, Math.max(1, parseInt(prompt("Số cột:", "3"), 10) || 0));
         if (rows && cols) {
@@ -4839,7 +4995,7 @@
                 html += '</tr>';
             }
             html += '</table><p><br></p>';
-            window.editorCmd('insertHTML', html);
+            window.editorCmd('insertHTML', html, editorId);
         }
     };
 
@@ -4997,6 +5153,25 @@
 
         tooltip.classList.add('show');
         const targetElement = e.target ? e.target.closest('td') : null;
+        if (targetElement) {
+            window.updateTooltipPos(targetElement);
+        }
+    };
+
+    // Tooltip xem nhanh nội dung đơn: đọc trực tiếp từ dữ liệu đơn (không nhúng nội dung vào thuộc tính HTML)
+    window.showOrderTooltip = function(e, orderId) {
+        clearTimeout(window.tooltipTimeout);
+        const tooltip = document.getElementById('premium-tooltip');
+        if (!tooltip) return;
+        const order = (window.allOrdersData || []).find(o => o.id === orderId);
+        if (!order) return;
+        const header = tooltip.querySelector('.tooltip-title');
+        const body = tooltip.querySelector('.tooltip-body');
+        header.textContent = order.title || '-';
+        body.innerHTML = window.linkifyHTML(order.content || '-');
+
+        tooltip.classList.add('show');
+        const targetElement = e && e.target ? e.target.closest('td') : null;
         if (targetElement) {
             window.updateTooltipPos(targetElement);
         }
@@ -6719,7 +6894,7 @@
                     const tr = document.createElement('tr');
                     tr.className = 'hover:bg-slate-50 transition-colors group cursor-pointer';
                     const idJs = window.escJs ? window.escJs(o.id) : String(o.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-                    tr.onclick = () => window.openEditModal(encodeURIComponent(JSON.stringify(o)));
+                    tr.onclick = () => window.openEditModal(o.id);
                     tr.innerHTML = `
                         <td class="py-6 px-10">
                             <span class="text-[11px] font-black text-indigo-600 bg-indigo-50 px-3 py-1.5 rounded-xl border border-indigo-100">${esc(o.code || 'N/A')}</span>

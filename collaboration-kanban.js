@@ -128,11 +128,17 @@ window.applyBookedModelsCost = async function() {
     const fields = ['model', 'makeup', 'studio', 'travel', 'video', 'photo', 'stylist', 'assistant', 'other'];
     const totalCost = fields.reduce((s, f) => s + parseCurrencyNumber(costs[f]), 0);
 
-    await window.updateOrderWithHistory(orderId, {
-        bookedModels: checked.map(c => c.value),
-        costs,
-        totalCost
-    });
+    try {
+        await window.updateOrderWithHistory(orderId, {
+            bookedModels: checked.map(c => c.value),
+            costs,
+            totalCost
+        });
+    } catch (err) {
+        console.error(err);
+        showToast('Lỗi!', 'Không thể đồng bộ cát-xê vào chi phí đơn hàng.', 'error', 'error');
+        return;
+    }
     const valEl = document.getElementById('editOrderTotalCostValue');
     if (valEl) valEl.textContent = window.formatCurrency(totalCost);
     showToast('Đã đồng bộ Cát-xê!', `Chi phí Model (${modelFee.toLocaleString('vi-VN')} đ) đã được cộng vào dự toán đơn.`, 'payments', 'success');
@@ -610,7 +616,13 @@ window.handleProofDecision = async function(orderId, decision) {
         updates.completedAt = new Date().toISOString();
     }
 
-    await window.updateOrderWithHistory(orderId, updates);
+    try {
+        await window.updateOrderWithHistory(orderId, updates);
+    } catch (err) {
+        console.error(err);
+        showToast('Lỗi!', 'Không thể cập nhật kết quả duyệt sản phẩm.', 'error', 'error');
+        return;
+    }
     await addDoc(collection(db, 'order_comments'), {
         orderId,
         orderCode: order.code || '',
@@ -712,28 +724,6 @@ export function renderKanbanBoard() {
             : colOrders.map(order => {
                 const elapsed = computeOrderElapsedDays(order);
                 const schedProg = getLinkedScheduleProgress(order.code);
-                const dataStr = encodeURIComponent(JSON.stringify({
-                    id: order.id,
-                    code: order.code,
-                    status: order.status,
-                    title: order.title,
-                    requester: order.requester,
-                    department: order.department,
-                    deadline: order.deadline,
-                    deployDate: order.deployDate,
-                    orderDate: order.orderDate || order.createdAt,
-                    content: order.content,
-                    category: order.category,
-                    stylist: order.stylist,
-                    assignedVideo: order.assignedVideo,
-                    assignedPhoto: order.assignedPhoto,
-                    assignedDesign: order.assignedDesign,
-                    bookedModels: order.bookedModels || [],
-                    costs: order.costs || {},
-                    totalCost: order.totalCost || 0,
-                    note: order.note || ''
-                })).replace(/'/g, '%27');
-
                 const proofPill = order.proofStatus === 'approved'
                     ? `<span class="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-700 text-[9px] font-black">✓ Final</span>`
                     : order.proofStatus === 'pending_review'
@@ -746,7 +736,7 @@ export function renderKanbanBoard() {
                     <div class="kanban-card space-y-2"
                          draggable="${canDragStatus ? 'true' : 'false'}"
                          data-kanban-order-id="${escapeHtml(order.id)}"
-                         onclick="window.openEditModal('${dataStr}')">
+                         onclick="window.openEditModal('${escapeJsStr(order.id)}')">
                         <div class="flex items-center justify-between gap-1">
                             <span class="font-headline font-black text-xs text-primary hover:underline"
                                   onclick="event.stopPropagation(); window.openHistoryDrawer('${escapeJsStr(order.id)}', '${escapeJsStr(order.code || '')}')">
@@ -822,11 +812,16 @@ export function renderKanbanBoard() {
                 const updates = { status: nextStatus, stageTimestamps };
                 if (nextStatus === 'Hoàn thành') updates.completedAt = new Date().toISOString();
 
-                await window.updateOrderWithHistory(id, updates);
-                if (nextStatus === 'Hoàn thành') {
-                    await syncCompletedOrderToProducts(ord, ord.deliverableUrl || '');
+                try {
+                    await window.updateOrderWithHistory(id, updates);
+                    if (nextStatus === 'Hoàn thành') {
+                        await syncCompletedOrderToProducts(ord, ord.deliverableUrl || '');
+                    }
+                    showToast('Đã chuyển trạng thái!', `Đơn #${ord.code || ''} → ${nextStatus}`, 'swap_horiz', 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast('Lỗi!', 'Không thể chuyển trạng thái đơn hàng.', 'error', 'error');
                 }
-                showToast('Đã chuyển trạng thái!', `Đơn #${ord.code || ''} → ${nextStatus}`, 'swap_horiz', 'success');
             });
         });
     }

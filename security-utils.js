@@ -233,26 +233,112 @@ export function stripHtmlToText(html) {
         .trim();
 }
 
-/** Safely render rich HTML into an element using native Sanitizer API or DOMPurify fallback. */
+/** Reject dangerous CSS constructs in inline style; return '' when unsafe. */
+export function sanitizeStyleAttr(styleVal) {
+    const s = String(styleVal ?? '');
+    if (!s.trim()) return '';
+    if (/expression\s*\(|javascript\s*:|vbscript\s*:|url\s*\(|-moz-binding|@import|behavior\s*:/i.test(s)) {
+        return '';
+    }
+    return s;
+}
+
+const RICH_DROP_TAGS = new Set([
+    'script', 'style', 'iframe', 'object', 'embed', 'applet', 'form', 'input', 'button',
+    'textarea', 'select', 'svg', 'math', 'link', 'meta', 'base', 'template', 'noscript', 'head', 'title'
+]);
+const RICH_ALLOWED_TAGS = new Set([
+    'a', 'b', 'strong', 'i', 'em', 'u', 's', 'strike', 'del', 'ins', 'sub', 'sup', 'p', 'div', 'span',
+    'br', 'hr', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'pre', 'code',
+    'font', 'img', 'figure', 'figcaption', 'table', 'thead', 'tbody', 'tfoot', 'tr', 'th', 'td',
+    'colgroup', 'col', 'caption', 'small', 'mark', 'center'
+]);
+const RICH_ALLOWED_ATTRS = new Set([
+    'href', 'src', 'alt', 'title', 'target', 'rel', 'class', 'style', 'width', 'height', 'colspan',
+    'rowspan', 'cellpadding', 'cellspacing', 'border', 'align', 'valign', 'dir', 'color', 'size', 'face'
+]);
+
+function sanitizeNodeInto(srcNode, targetParent, doc) {
+    srcNode.childNodes.forEach(child => {
+        if (child.nodeType === 3) {
+            targetParent.appendChild(doc.createTextNode(child.nodeValue));
+            return;
+        }
+        if (child.nodeType !== 1) return;
+        const tag = child.tagName.toLowerCase();
+        if (RICH_DROP_TAGS.has(tag)) return;
+        if (!RICH_ALLOWED_TAGS.has(tag)) {
+            // Unknown/custom wrapper (e.g. <google-sheets-html-origin>, <o:p>): unwrap, keep children
+            sanitizeNodeInto(child, targetParent, doc);
+            return;
+        }
+        const clean = doc.createElement(tag);
+        Array.from(child.attributes).forEach(attr => {
+            const name = attr.name.toLowerCase();
+            if (name.startsWith('on') || !RICH_ALLOWED_ATTRS.has(name)) return;
+            let val = attr.value;
+            if (name === 'href' || name === 'src') {
+                val = safeUrl(val);
+                if (!val) return;
+            } else if (name === 'style') {
+                val = sanitizeStyleAttr(val);
+                if (!val) return;
+            }
+            clean.setAttribute(name, val);
+        });
+        sanitizeNodeInto(child, clean, doc);
+        targetParent.appendChild(clean);
+    });
+}
+
+/** Pure-JS allowlist sanitizer (offline fallback). Returns a DocumentFragment or null when DOMParser is unavailable. */
+export function sanitizeRichHtmlFallback(rawHtml) {
+    if (typeof DOMParser === 'undefined' || typeof document === 'undefined') return null;
+    const parsed = new DOMParser().parseFromString(String(rawHtml ?? ''), 'text/html');
+    const frag = document.createDocumentFragment();
+    sanitizeNodeInto(parsed.body, frag, document);
+    return frag;
+}
+
+/**
+ * Safely render rich HTML into an element.
+ * NOTE: native Element.setHTML() default sanitizer strips <img>, style, class and drops unknown
+ * wrapper elements together with their children (e.g. pasted Google Sheets tables), so it must NOT be used here.
+ */
 export function safeSetRichHTML(el, rawHtml) {
     if (!el) return;
     const html = String(rawHtml ?? '');
-    if (typeof Element !== 'undefined' && 'setHTML' in Element.prototype) {
-        try {
-            el.setHTML(html);
-            return;
-        } catch {
-            // Fall through to DOMPurify if custom sanitizer signature differs
-        }
-    }
     if (globalThis.DOMPurify?.sanitize) {
         el.innerHTML = globalThis.DOMPurify.sanitize(html, {
             USE_PROFILES: { html: true },
             ADD_ATTR: ['target', 'rel']
         });
-        return;
+    } else {
+        const frag = sanitizeRichHtmlFallback(html);
+        if (frag) {
+            el.replaceChildren(frag);
+        } else {
+            el.textContent = stripHtmlToText(html);
+            return;
+        }
     }
-    el.textContent = stripHtmlToText(html);
+
+    // Defense-in-depth post-pass
+    el.querySelectorAll('img').forEach(img => {
+        const cleanSrc = safeUrl(img.getAttribute('src') || '');
+        if (!cleanSrc) img.remove();
+        else img.setAttribute('src', cleanSrc);
+    });
+    el.querySelectorAll('a').forEach(a => {
+        const cleanHref = safeUrl(a.getAttribute('href') || '');
+        if (!cleanHref) a.removeAttribute('href');
+        else a.setAttribute('href', cleanHref);
+    });
+    el.querySelectorAll('[style]').forEach(node => {
+        const cleanStyle = sanitizeStyleAttr(node.getAttribute('style'));
+        if (!cleanStyle) node.removeAttribute('style');
+        else node.setAttribute('style', cleanStyle);
+    });
 }
 
 /** Dynamic year range helper (from 2024 up to currentYear + 2). */
