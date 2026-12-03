@@ -312,6 +312,9 @@ function taskOverlapsRange(task, rangeStartYmd, rangeEndYmd) {
 function getTaskHoursForDate(task, ymd) {
     const info = getTaskDaySpanInfo(task, ymd);
     if (!info) return 0;
+    if (info.isMultiDay && task.dailySchedule && Object.prototype.hasOwnProperty.call(task.dailySchedule, ymd)) {
+        return round2(parseHours(task.dailySchedule[ymd]?.hours));
+    }
     const total = Number(task.plannedHours) || 0;
     return info.isMultiDay ? round2(total / info.totalDays) : total;
 }
@@ -356,6 +359,77 @@ function shiftTaskSpanDates(task, deltaDays) {
         cur.setDate(cur.getDate() + 1);
     }
     return { date: nextStart, endDate: nextEnd > nextStart ? nextEnd : "" };
+}
+
+// ===== PER-DAY SCHEDULE FOR MULTI-DAY TASKS (dailySchedule: { ymd: { timeSlot, hours } }) =====
+
+/** Keep only valid per-day entries inside the task span; null when not applicable. */
+function normalizeDailySchedule(raw, spanDates) {
+    if (!raw || typeof raw !== "object" || !Array.isArray(spanDates) || spanDates.length < 2) return null;
+    const out = {};
+    spanDates.forEach(ymd => {
+        if (Object.prototype.hasOwnProperty.call(raw, ymd) && raw[ymd] && typeof raw[ymd] === "object") {
+            const rawSlot = String(raw[ymd].timeSlot || "").trim();
+            const slotNorm = parseTimeSlotInfo(rawSlot).normalized || rawSlot || "Linh hoạt";
+            out[ymd] = { timeSlot: slotNorm, hours: parseHours(raw[ymd].hours) };
+        }
+    });
+    return Object.keys(out).length > 0 ? out : null;
+}
+
+function hasCustomDailySchedule(task) {
+    return Boolean(
+        task?.endDate &&
+        task.endDate > task.date &&
+        task.dailySchedule &&
+        typeof task.dailySchedule === "object" &&
+        Object.keys(task.dailySchedule).length > 0
+    );
+}
+
+function getTaskTimeSlotForDate(task, ymd) {
+    const entry = task?.dailySchedule && ymd ? task.dailySchedule[ymd] : null;
+    if (entry && String(entry.timeSlot || "").trim()) return String(entry.timeSlot).trim();
+    return task?.timeSlot || "Linh hoạt";
+}
+
+/** Minutes-from-midnight of a slot's start, used to order cards inside a day (flexible = last). */
+function getTimeSlotSortMinutes(rawSlot) {
+    const s = String(rawSlot || "").trim().toLowerCase();
+    if (!s || s === "linh hoạt" || s === "linh hoat") return 9999;
+    if (s === "cả ngày" || s === "ca ngay" || s === "full day") return 479;
+    if (s === "buổi sáng" || s === "ca sáng") return 480;
+    if (s === "buổi chiều" || s === "ca chiều") return 780;
+    const m = s.match(/(\d{1,2}(?::\d{1,2}|[hg]\d{0,2}))/i);
+    const pt = m ? parseTimePoint(m[1]) : null;
+    return pt ? pt.hh * 60 + pt.mm : 9999;
+}
+
+function formatDailyScheduleSummary(task, maxItems = 3) {
+    if (!hasCustomDailySchedule(task)) return "";
+    const items = [];
+    getTaskSpanDates(task).forEach(ymd => {
+        const e = task.dailySchedule[ymd];
+        if (!e) return;
+        items.push(`${formatDisplayDate(ymd).slice(0, 5)}: ${e.timeSlot}${e.hours > 0 ? ` (${formatNum(e.hours)}h)` : ""}`);
+    });
+    if (items.length <= maxItems) return items.join(" · ");
+    return `${items.slice(0, maxItems).join(" · ")} (+${items.length - maxItems} ngày)`;
+}
+
+/** Re-map per-day entries (by working-day order) when the task span moves to new dates. */
+function shiftTaskDailySchedule(task, nextDate, nextEndDate) {
+    if (!hasCustomDailySchedule(task)) return null;
+    const oldDates = getTaskSpanDates(task);
+    const newDates = getTaskSpanDates({ date: nextDate, endDate: nextEndDate, skipSunday: Boolean(task.skipSunday) });
+    if (newDates.length < 2) return null;
+    const mapped = {};
+    newDates.forEach((ymd, i) => {
+        const oldKey = oldDates[Math.min(i, oldDates.length - 1)];
+        const src = task.dailySchedule[oldKey] || { timeSlot: task.timeSlot || "Linh hoạt", hours: 0 };
+        mapped[ymd] = { timeSlot: String(src.timeSlot || "Linh hoạt"), hours: parseHours(src.hours) };
+    });
+    return mapped;
 }
 
 /** Parse numeric hours supporting Vietnamese comma decimals (e.g. "1,5" -> 1.5). */
@@ -651,12 +725,16 @@ function startTasksListener() {
             const category = raw.category || "Khác";
             const complexity = resolveTaskComplexity(raw.complexity, plannedHours, category);
             const complexityPoints = getComplexityPoints(complexity);
+            const taskEndDate = normalizeEndDate(dateYMD, raw.endDate);
+            const taskSkipSunday = Boolean(taskEndDate && raw.skipSunday);
+            const taskSpanDates = getTaskSpanDates({ date: dateYMD, endDate: taskEndDate, skipSunday: taskSkipSunday });
             list.push({
                 id: docSnap.id,
                 ...raw,
                 date: dateYMD,
-                endDate: normalizeEndDate(dateYMD, raw.endDate),
-                skipSunday: Boolean(raw.skipSunday),
+                endDate: taskEndDate,
+                skipSunday: taskSkipSunday,
+                dailySchedule: normalizeDailySchedule(raw.dailySchedule, taskSpanDates),
                 assignee,
                 assigneeId: raw.assigneeId || memberInfo.empId || "",
                 department: raw.department || memberInfo.dept || "",
@@ -1301,7 +1379,10 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
     const compact = Boolean(opts.compact) && !mobile;
     const displayYmd = opts.displayYmd || t.date;
     const span = getTaskDaySpanInfo(t, displayYmd) || { dayIndex: 1, totalDays: 1, isMultiDay: false, isStart: true, isEnd: true };
-    const displayHours = span.isMultiDay ? round2((t.plannedHours || 0) / span.totalDays) : (t.plannedHours || 0);
+    const displayHours = span.isMultiDay ? getTaskHoursForDate(t, displayYmd) : (t.plannedHours || 0);
+    const displayTimeSlot = getTaskTimeSlotForDate(t, displayYmd);
+    const hasCustomDay = Boolean(span.isMultiDay && t.dailySchedule && Object.prototype.hasOwnProperty.call(t.dailySchedule, displayYmd));
+    const dailyTip = hasCustomDailySchedule(t) ? ` · ${escapeHtml(formatDailyScheduleSummary(t, 10))}` : "";
     const overdue = isOverdue(t, todayYMD);
     const style = getStatusBadgeStyle(t.status, overdue);
     const editable = canEditTask(t);
@@ -1351,7 +1432,7 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
         : "";
     const taskDataAttrs = `data-schedule-task-id="${idEsc}" data-schedule-task-ymd="${escapeHtml(displayYmd)}"${span.isMultiDay ? ' data-multiday="1"' : ""}`;
     const multiDayPill = span.isMultiDay
-        ? `<span class="schedule-multiday-pill" title="Công việc dài ngày: ${escapeHtml(formatTaskDateRange(t))}${t.skipSunday ? " · Bỏ qua CN" : ""} · Tổng ${formatNum(t.plannedHours || 0)}h"><span class="material-symbols-outlined text-[11px]" aria-hidden="true">date_range</span>Ngày ${span.dayIndex}/${span.totalDays}</span>`
+        ? `<span class="schedule-multiday-pill" title="Công việc dài ngày: ${escapeHtml(formatTaskDateRange(t))}${t.skipSunday ? " · Bỏ qua CN" : ""} · Tổng ${formatNum(t.plannedHours || 0)}h${dailyTip}"><span class="material-symbols-outlined text-[11px]" aria-hidden="true">date_range</span>Ngày ${span.dayIndex}/${span.totalDays}</span>`
         : "";
     const dragHandle = !mobile && editable
         ? `<button type="button" class="schedule-drag-handle shrink-0" data-drag-handle="1"
@@ -1387,7 +1468,7 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
         : (isDone ? `<div class="mt-2 flex items-center justify-center gap-1 text-[10px] font-black text-emerald-700 dark:text-emerald-300"><span class="material-symbols-outlined task-complete-icon-filled text-[15px]" aria-hidden="true">check_circle</span>Đã hoàn thành</div>` : "");
 
     if (compact) {
-        const rawSlot = String(t.timeSlot || "").trim();
+        const rawSlot = String(displayTimeSlot || "").trim();
         const showSlot = Boolean(rawSlot && rawSlot !== "Linh hoạt");
         const showCompactStatus = overdue || (!isDone && t.status !== "Chưa bắt đầu");
         const hasTopRow = Boolean(showSlot || assigneePill || prioBadge || showCompactStatus || span.isMultiDay);
@@ -1402,7 +1483,7 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
         const cCode = t.complexity || resolveTaskComplexity("", t.plannedHours, t.category);
         const cPts = t.complexityPoints || getComplexityPoints(cCode);
         const orderJumpArgs = `'${escapeHtml(linkedCodeClean)}', event, '${idEsc}', '${escapeHtml(displayYmd)}'`;
-        const hoursTitle = span.isMultiDay ? ` · Tổng ${formatNum(t.plannedHours || 0)}h / ${span.totalDays} ngày` : "";
+        const hoursTitle = span.isMultiDay ? ` · ${hasCustomDay ? `Ngày ${span.dayIndex}/${span.totalDays}: ${formatNum(displayHours)}h · ` : ""}Tổng ${formatNum(t.plannedHours || 0)}h / ${span.totalDays} ngày` : "";
         const compactMetaRow = `<div class="flex items-center justify-between gap-1 mt-1.5 min-w-0">
                 <div class="flex items-center gap-1 min-w-0 flex-wrap">
                     <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold border truncate max-w-[6.5rem] ${catStyle.badge}">${escapeHtml(t.category)}</span>
@@ -1410,7 +1491,7 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
                     ${t.blocker ? `<span title="Vướng mắc: ${escapeHtml(t.blocker)}" class="inline-flex items-center text-rose-600 dark:text-rose-400"><span class="material-symbols-outlined text-[13px]">warning</span></span>` : ""}
                     ${linkHref ? `<a href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Mở minh chứng" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline"><span class="material-symbols-outlined text-[13px]">link</span></a>` : ""}
                 </div>
-                <span class="shrink-0 text-[9px] font-bold text-slate-400 dark:text-slate-400 whitespace-nowrap" title="Độ khó ${cCode} (${cPts} điểm quy đổi)${hoursTitle}">${cCode}·${cPts}đ${displayHours ? ` · ${formatNum(displayHours)}h${span.isMultiDay ? "/ng" : ""}` : ""}</span>
+                <span class="shrink-0 text-[9px] font-bold text-slate-400 dark:text-slate-400 whitespace-nowrap" title="Độ khó ${cCode} (${cPts} điểm quy đổi)${hoursTitle}">${cCode}·${cPts}đ${displayHours ? ` · ${formatNum(displayHours)}h${span.isMultiDay && !hasCustomDay ? "/ng" : ""}` : ""}</span>
             </div>`;
 
         return `<div ${taskDataAttrs} class="schedule-task-card cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
@@ -1434,13 +1515,13 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
             ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode(${orderJumpArgsFull})" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100/90 text-rose-700 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-200">#${escapeHtml(linkedCodeClean)}</button>` : ""}
             ${t.source === "Việc phát sinh" ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100/80 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Phát sinh</span>` : ""}
             ${t.plannedQtyRaw ? `<span class="text-[9px] font-bold opacity-75">${escapeHtml(t.plannedQtyRaw)} ${escapeHtml(t.unit || "")}</span>` : ""}
-            ${t.plannedHours ? `<span class="text-[9px] font-bold opacity-75">· ${span.isMultiDay ? `${formatNum(displayHours)}h/ng (tổng ${formatNum(t.plannedHours)}h)` : `${formatNum(t.plannedHours)}h`}</span>` : ""}
+            ${t.plannedHours ? `<span class="text-[9px] font-bold opacity-75">· ${span.isMultiDay ? `${formatNum(displayHours)}h${hasCustomDay ? "" : "/ng"} (tổng ${formatNum(t.plannedHours)}h)` : `${formatNum(t.plannedHours)}h`}</span>` : ""}
             ${linkHref ? `<a href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Mở minh chứng" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline"><span class="material-symbols-outlined text-[13px]">link</span></a>` : ""}
             ${t.blocker ? `<span title="Vướng mắc: ${escapeHtml(t.blocker)}" class="inline-flex items-center text-rose-600 dark:text-rose-400"><span class="material-symbols-outlined text-[13px]">warning</span></span>` : ""}
         </div>`;
 
     const headRow = `<div class="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 mb-1">
-            <div class="flex items-center gap-1 min-w-0">${multiDayPill}<span class="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">${escapeHtml(t.timeSlot || "Linh hoạt")}</span></div>
+            <div class="flex items-center gap-1 min-w-0">${multiDayPill}<span class="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">${escapeHtml(displayTimeSlot || "Linh hoạt")}</span></div>
             <div class="flex items-center gap-1 min-w-0">${assigneePill}${prioBadge}${statusBtn}${dragHandle}</div>
         </div>`;
 
@@ -1483,7 +1564,11 @@ function buildWeeklyOrderCardHtml(o, ymd, memberName, canAddForMember, opts = {}
 
 /** Danh sách việc + đơn của một thành viên trong một ngày (đã loại đơn trùng với việc). */
 function getMemberDayItems(member, ymd, ctx) {
-    const dayTasks = ctx.filteredTasks.filter(t => taskOccursOnDate(t, ymd) && t.assignee === member.name);
+    const dayTasks = ctx.filteredTasks
+        .filter(t => taskOccursOnDate(t, ymd) && t.assignee === member.name)
+        .sort((a, b) =>
+            getTimeSlotSortMinutes(getTaskTimeSlotForDate(a, ymd)) - getTimeSlotSortMinutes(getTaskTimeSlotForDate(b, ymd))
+            || (a.title || "").localeCompare(b.title || "", "vi"));
     const dayOrders = (ctx.ordersByDay[ymd] || [])
         .filter(o => getOrderAssignees(o).includes(member.name) && !isOrderLinkedInDay(o, dayTasks));
     return { dayTasks, dayOrders };
@@ -1945,6 +2030,10 @@ export function renderMonthlyCalendar() {
             const spanCornerCls = span.isMultiDay
                 ? (span.isStart ? "is-span-start" : span.isEnd ? "is-span-end" : "is-span-mid")
                 : "";
+            const monthDayHours = span.isMultiDay ? getTaskHoursForDate(t, ymd) : 0;
+            const monthTip = span.isMultiDay
+                ? `${t.title} · Ngày ${span.dayIndex}/${span.totalDays} · ${getTaskTimeSlotForDate(t, ymd)}${monthDayHours ? ` · ${formatNum(monthDayHours)}h` : ""}`
+                : t.title;
             const spanBadgeHtml = span.isMultiDay
                 ? `<span class="px-1 rounded bg-indigo-100/90 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200 text-[8.5px] font-black shrink-0" title="Ngày ${span.dayIndex}/${span.totalDays}">${span.dayIndex}/${span.totalDays}</span>`
                 : "";
@@ -1969,7 +2058,7 @@ export function renderMonthlyCalendar() {
                 <div role="button" tabindex="0" data-schedule-task-id="${idEsc}" data-schedule-task-ymd="${ymd}" ${span.isMultiDay ? 'data-multiday="1"' : ""} ${dragAttrs}
                     onclick="window.openScheduleTaskModal('${idEsc}')"
                     onkeydown="if(event.key==='Enter'||event.key===' '){if(event.target===this){event.preventDefault();window.openScheduleTaskModal('${idEsc}')}}"
-                    title="${escapeHtml(t.title)}"
+                    title="${escapeHtml(monthTip)}"
                     class="w-full mb-1 pr-1 rounded-lg border-l-2 text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer hover:brightness-95 transition-all schedule-month-task-pill ${spanCornerCls} ${style.card} ${isDone ? "opacity-75" : ""} ${!mobile && monthEditable ? "schedule-draggable-card" : ""}">
                     ${leadHtml}
                     ${spanBadgeHtml}
@@ -2101,11 +2190,12 @@ export function renderListSchedule() {
 
         const linkedCodeClean = String(t.linkedOrderCode || "").replace(/^#/, "").trim();
         const spanCount = getTaskSpanDates(t).length;
+        const dailySummary = formatDailyScheduleSummary(t, 3);
 
         return `<tr data-schedule-task-id="${escapeHtml(t.id)}" class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800 transition-colors ${overdue ? "bg-rose-50/30 dark:bg-rose-950/15" : ""}">
             <th scope="row" class="py-3 px-4 text-left align-top whitespace-nowrap border-r border-slate-100 dark:border-slate-800">
                 <div class="text-xs font-black text-slate-800 dark:text-slate-100">${escapeHtml(formatTaskDateRange(t))}</div>
-                <div class="text-[10px] font-bold text-slate-400">${escapeHtml(spanCount > 1 ? `${spanCount} ngày` : getWeekdayLabel(t.date))} · ${escapeHtml(t.timeSlot)}</div>
+                <div class="text-[10px] font-bold text-slate-400 whitespace-normal max-w-[230px]" title="${escapeHtml(formatDailyScheduleSummary(t, 12) || t.timeSlot)}">${escapeHtml(spanCount > 1 ? `${spanCount} ngày` : getWeekdayLabel(t.date))} · ${escapeHtml(dailySummary || t.timeSlot)}</div>
             </th>
             <td class="py-3 px-4 align-top min-w-[240px]">
                 <button type="button" onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')" class="text-left font-bold text-xs text-slate-800 dark:text-slate-100 hover:text-primary transition-colors ${isDone ? "line-through opacity-70" : ""}">
@@ -2789,6 +2879,90 @@ function updateHoursDiffHint() {
     hintEl.textContent = `Chênh lệch: ${sign}${formatNum(diff)} giờ`;
 }
 
+const modalDailyState = {
+    enabled: false,
+    entries: {} // ymd -> { timeSlot, hours, hoursAuto }
+};
+
+const DEFAULT_TIMESLOT_PLACEHOLDER = "Linh hoạt / gõ VD: 08:30–10:00";
+
+function computeSlotSync(rawSlot, currentHours, currentAuto) {
+    const info = parseTimeSlotInfo(rawSlot);
+    const isEmpty = String(currentHours ?? "").trim() === "";
+    let nextHours = currentHours;
+    let nextAuto = currentAuto;
+    if (info.hours !== null && (isEmpty || currentAuto)) {
+        nextHours = info.hours;
+        nextAuto = true;
+    } else if (info.hours === null && currentAuto) {
+        nextHours = "";
+        nextAuto = true;
+    }
+    return { normalized: info.normalized, nextHours, nextAuto };
+}
+
+function syncSingleComplexityAuto() {
+    const compEl = document.getElementById("taskComplexity");
+    if (!compEl || compEl.dataset.auto !== "1") return;
+    const hrs = parseHours(document.getElementById("taskPlannedHours")?.value);
+    const cat = document.getElementById("taskCategory")?.value || "";
+    compEl.value = inferComplexityFromHours(hrs, cat);
+}
+
+/** Working dates of the multi-day range currently typed in the task form ([] when < 2 days). */
+function getModalSpanDates() {
+    const startVal = document.getElementById("taskDate")?.value || "";
+    const endVal = normalizeEndDate(startVal, document.getElementById("taskEndDate")?.value || "");
+    if (!startVal || !endVal) return [];
+    const dates = getTaskSpanDates({
+        date: startVal,
+        endDate: endVal,
+        skipSunday: Boolean(document.getElementById("taskSkipSunday")?.checked)
+    });
+    return dates.length >= 2 ? dates : [];
+}
+
+function renderTaskDailyScheduleRows(spanDates, editable) {
+    const listEl = document.getElementById("taskDailyScheduleList");
+    if (!listEl) return;
+    listEl.innerHTML = spanDates.map((ymd, idx) => {
+        const entry = modalDailyState.entries[ymd] || { timeSlot: "", hours: "" };
+        return `<div data-daily-ymd="${ymd}" class="flex flex-wrap items-center gap-2">
+            <div class="flex items-center gap-1.5 min-w-[130px]">
+                <span class="schedule-multiday-pill shrink-0">Ngày ${idx + 1}/${spanDates.length}</span>
+                <span class="text-[11px] font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap">${escapeHtml(getWeekdayLabel(ymd))} · ${escapeHtml(formatDisplayDate(ymd).slice(0, 5))}</span>
+            </div>
+            <input type="text" data-daily-field="timeSlot" list="scheduleTimeSlotsDatalist" value="${escapeHtml(entry.timeSlot)}" placeholder="VD: 08:00–12:00" ${editable ? "" : "disabled"}
+                aria-label="Khung giờ ${escapeHtml(getWeekdayLabel(ymd))} ${escapeHtml(formatDisplayDate(ymd).slice(0, 5))}"
+                class="flex-1 min-w-[120px] px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold"/>
+            <div class="flex items-center gap-1 shrink-0">
+                <input type="number" step="any" min="0" data-daily-field="hours" value="${escapeHtml(entry.hours)}" placeholder="Giờ" ${editable ? "" : "disabled"}
+                    aria-label="Số giờ ${escapeHtml(getWeekdayLabel(ymd))} ${escapeHtml(formatDisplayDate(ymd).slice(0, 5))}"
+                    class="w-16 px-2 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold text-right"/>
+                <span class="text-[10.5px] font-bold text-slate-400">h</span>
+            </div>
+        </div>`;
+    }).join("");
+}
+
+function syncDailyScheduleTotals(spanDates) {
+    if (!spanDates || spanDates.length < 2) return;
+    const total = round2(spanDates.reduce((sum, ymd) => sum + parseHours(modalDailyState.entries[ymd]?.hours), 0));
+    const totalEl = document.getElementById("taskDailyScheduleTotal");
+    if (totalEl) totalEl.textContent = `Tổng: ${formatNum(total)}h (${spanDates.length} ngày)`;
+    const hoursEl = document.getElementById("taskPlannedHours");
+    if (hoursEl) {
+        hoursEl.value = total > 0 ? total : "";
+        hoursEl.dataset.auto = "0";
+    }
+    syncSingleComplexityAuto();
+    updateHoursDiffHint();
+    const textEl = document.getElementById("taskMultiDaySummaryText");
+    if (textEl) {
+        textEl.textContent = `Kéo dài ${spanDates.length} ngày (${formatDisplayDate(spanDates[0]).slice(0, 5)} → ${formatDisplayDate(spanDates[spanDates.length - 1]).slice(0, 5)}) · Lịch riêng từng ngày · Tổng ${formatNum(total)}h`;
+    }
+}
+
 function updateTaskMultiDayHint() {
     const startEl = document.getElementById("taskDate");
     const endEl = document.getElementById("taskEndDate");
@@ -2797,7 +2971,23 @@ function updateTaskMultiDayHint() {
     const textEl = document.getElementById("taskMultiDaySummaryText");
     const skipWrap = document.getElementById("taskSkipSundayWrap");
     const clearBtn = document.getElementById("btnClearTaskEndDate");
+    const panel = document.getElementById("taskDailySchedulePanel");
+    const toggleBtn = document.getElementById("btnToggleDailySchedule");
+    const toggleLabel = document.getElementById("btnToggleDailyScheduleLabel");
+    const slotEl = document.getElementById("taskTimeSlot");
+    const hoursEl = document.getElementById("taskPlannedHours");
     if (!startEl || !endEl || !bar) return;
+
+    const editable = !endEl.disabled;
+    const resetToSingle = () => {
+        modalDailyState.enabled = false;
+        panel?.classList.add("hidden");
+        if (hoursEl) hoursEl.readOnly = false;
+        if (slotEl) {
+            slotEl.disabled = !editable;
+            slotEl.placeholder = DEFAULT_TIMESLOT_PLACEHOLDER;
+        }
+    };
 
     const startVal = startEl.value;
     endEl.min = startVal || "";
@@ -2807,6 +2997,7 @@ function updateTaskMultiDayHint() {
     if (!startVal || !endVal) {
         bar.classList.add("hidden");
         if (skipEl) skipEl.checked = false;
+        resetToSingle();
         return;
     }
 
@@ -2816,12 +3007,49 @@ function updateTaskMultiDayHint() {
     if (clearBtn) clearBtn.disabled = endEl.disabled;
 
     const dates = getTaskSpanDates({ date: startVal, endDate: endVal, skipSunday: Boolean(skipEl?.checked) });
-    const hrs = parseHours(document.getElementById("taskPlannedHours")?.value);
+    bar.classList.remove("hidden");
+
+    if (dates.length < 2) {
+        toggleBtn?.classList.add("hidden");
+        resetToSingle();
+        if (textEl) textEl.textContent = `Kéo dài 1 ngày làm việc (${formatDisplayDate(startVal).slice(0, 5)})`;
+        return;
+    }
+
+    if (toggleBtn) {
+        toggleBtn.classList.remove("hidden");
+        toggleBtn.disabled = !editable;
+        toggleBtn.classList.toggle("is-active", modalDailyState.enabled);
+        toggleBtn.setAttribute("aria-expanded", modalDailyState.enabled ? "true" : "false");
+    }
+    if (toggleLabel) toggleLabel.textContent = modalDailyState.enabled ? "Đang tùy chỉnh từng ngày" : "Tùy chỉnh giờ từng ngày";
+
+    if (modalDailyState.enabled) {
+        dates.forEach(ymd => {
+            if (!modalDailyState.entries[ymd]) modalDailyState.entries[ymd] = { timeSlot: "", hours: "", hoursAuto: true };
+        });
+        panel?.classList.remove("hidden");
+        if (hoursEl) hoursEl.readOnly = true;
+        if (slotEl) {
+            slotEl.disabled = true;
+            slotEl.placeholder = "Đang dùng khung giờ riêng từng ngày";
+        }
+        renderTaskDailyScheduleRows(dates, editable);
+        syncDailyScheduleTotals(dates);
+        return;
+    }
+
+    panel?.classList.add("hidden");
+    if (hoursEl) hoursEl.readOnly = false;
+    if (slotEl) {
+        slotEl.disabled = !editable;
+        slotEl.placeholder = DEFAULT_TIMESLOT_PLACEHOLDER;
+    }
+    const hrs = parseHours(hoursEl?.value);
     const perDay = hrs > 0 ? ` · ~${formatNum(round2(hrs / dates.length))}h/ngày` : "";
     if (textEl) {
         textEl.textContent = `Kéo dài ${dates.length} ngày (${formatDisplayDate(startVal).slice(0, 5)} → ${formatDisplayDate(endVal).slice(0, 5)})${perDay}`;
     }
-    bar.classList.remove("hidden");
 }
 
 export function openScheduleTaskModal(taskId = null, prefill = {}) {
@@ -2951,6 +3179,20 @@ export function openScheduleTaskModal(taskId = null, prefill = {}) {
         if (ctrl.id === "taskAssignee" || ctrl.id === "taskApprovalStatus") return;
         ctrl.disabled = !editable;
     });
+    modalDailyState.enabled = false;
+    modalDailyState.entries = {};
+    if (task && hasCustomDailySchedule(task)) {
+        modalDailyState.enabled = true;
+        getTaskSpanDates(task).forEach(ymd => {
+            const entry = task.dailySchedule[ymd];
+            if (!entry) return;
+            modalDailyState.entries[ymd] = {
+                timeSlot: entry.timeSlot === "Linh hoạt" ? "" : entry.timeSlot,
+                hours: entry.hours > 0 ? entry.hours : "",
+                hoursAuto: false
+            };
+        });
+    }
     updateTaskMultiDayHint();
 
     const delBtn = document.getElementById("btnDeleteScheduleTask");
@@ -3054,24 +3296,49 @@ export async function saveScheduleTask(event, keepOpen = false) {
         completedDate = "";
     }
 
-    const plannedHours = parseHours(document.getElementById("taskPlannedHours").value);
+    let plannedHours = parseHours(document.getElementById("taskPlannedHours").value);
     const actualHours = parseHours(document.getElementById("taskActualHours").value);
     const plannedQtyRaw = document.getElementById("taskPlannedQty").value.trim();
     const actualQtyRaw = document.getElementById("taskActualQty").value.trim();
     const selectedCategory = document.getElementById("taskCategory").value;
-    const complexity = resolveTaskComplexity(
+    let complexity = resolveTaskComplexity(
         document.getElementById("taskComplexity")?.value,
         plannedHours,
         selectedCategory
     );
-    const complexityPoints = getComplexityPoints(complexity);
+    let complexityPoints = getComplexityPoints(complexity);
     const endDate = normalizeEndDate(date, document.getElementById("taskEndDate")?.value || "");
     const skipSunday = Boolean(endDate && document.getElementById("taskSkipSunday")?.checked);
+
+    // Lịch riêng từng ngày (khung giờ + số giờ khác nhau) cho việc dài ngày
+    const saveSpanDates = getTaskSpanDates({ date, endDate, skipSunday });
+    let dailySchedule = null;
+    let resolvedTimeSlot = parseTimeSlotInfo(document.getElementById("taskTimeSlot").value).normalized
+        || document.getElementById("taskTimeSlot").value.trim()
+        || "Linh hoạt";
+    if (endDate && saveSpanDates.length >= 2 && modalDailyState.enabled) {
+        dailySchedule = {};
+        saveSpanDates.forEach(ymd => {
+            const entry = modalDailyState.entries[ymd] || {};
+            const rawSlot = String(entry.timeSlot || "").trim();
+            dailySchedule[ymd] = {
+                timeSlot: parseTimeSlotInfo(rawSlot).normalized || rawSlot || "Linh hoạt",
+                hours: parseHours(entry.hours)
+            };
+        });
+        plannedHours = round2(saveSpanDates.reduce((sum, ymd) => sum + dailySchedule[ymd].hours, 0));
+        complexity = resolveTaskComplexity(document.getElementById("taskComplexity")?.value, plannedHours, selectedCategory);
+        complexityPoints = getComplexityPoints(complexity);
+        const firstSlot = dailySchedule[saveSpanDates[0]].timeSlot;
+        const allSame = saveSpanDates.every(ymd => dailySchedule[ymd].timeSlot === firstSlot);
+        resolvedTimeSlot = allSame && firstSlot ? firstSlot : "Theo từng ngày";
+    }
 
     const basePayload = {
         date,
         endDate,
         skipSunday,
+        dailySchedule,
         weekday: getWeekdayLabel(date),
         assignee: assigneeInfo.name,
         assigneeId: assigneeInfo.empId,
@@ -3082,7 +3349,7 @@ export async function saveScheduleTask(event, keepOpen = false) {
         complexity,
         complexityPoints,
         source: document.getElementById("taskSource").value,
-        timeSlot: parseTimeSlotInfo(document.getElementById("taskTimeSlot").value).normalized || document.getElementById("taskTimeSlot").value.trim() || "Linh hoạt",
+        timeSlot: resolvedTimeSlot,
         deadline: document.getElementById("taskDeadline").value || "",
         priority: document.getElementById("taskPriority").value,
         plannedHours,
@@ -3161,6 +3428,8 @@ export async function saveScheduleTask(event, keepOpen = false) {
                 if (endClearEl) endClearEl.value = "";
                 const skipClearEl = document.getElementById("taskSkipSunday");
                 if (skipClearEl) skipClearEl.checked = false;
+                modalDailyState.enabled = false;
+                modalDailyState.entries = {};
                 updateTaskMultiDayHint();
                 updateHoursDiffHint();
                 document.getElementById("taskTitle")?.focus();
@@ -3281,7 +3550,7 @@ export function openCompleteTaskModal(taskId, event) {
     catEl.className = `px-2 py-0.5 rounded-md border ${catStyle.badge}`;
     catEl.textContent = task.category || "Khác";
     el("completeSummaryAssignee").textContent = task.assignee || "";
-    el("completeSummarySchedule").textContent = `${formatTaskDateRange(task)} · ${task.timeSlot || "Linh hoạt"}`;
+    el("completeSummarySchedule").textContent = `${formatTaskDateRange(task)} · ${formatDailyScheduleSummary(task, 4) || task.timeSlot || "Linh hoạt"}`;
     const orderEl = el("completeSummaryOrder");
     const orderCode = String(task.linkedOrderCode || "").replace(/^#/, "").trim();
     orderEl.textContent = orderCode ? `#${orderCode}` : "";
@@ -3485,6 +3754,7 @@ export async function confirmDeferTask() {
     const nextDate = deferShift.date || targetDate;
     const nextEndDate = deferShift.endDate || "";
     const nextSkipSunday = Boolean(task.skipSunday && nextEndDate);
+    const nextDailySchedule = shiftTaskDailySchedule(task, nextDate, nextEndDate);
     try {
         await updateDoc(doc(db, "schedule_tasks", editId), {
             status: "Chưa xong — dời sang ngày khác",
@@ -3496,6 +3766,7 @@ export async function confirmDeferTask() {
             date: nextDate,
             endDate: nextEndDate,
             skipSunday: nextSkipSunday,
+            dailySchedule: nextDailySchedule,
             weekday: getWeekdayLabel(nextDate),
             assignee: task.assignee,
             assigneeId: task.assigneeId || "",
@@ -3681,7 +3952,7 @@ export function openMemberScorecard(rawName) {
                     ${checkHtml}
                     <button type="button" onclick="window.closeMemberScorecard(); window.openScheduleTaskModal('${escapeHtml(t.id)}')" class="flex-1 min-w-0 text-left">
                         <div class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate ${isDone ? "line-through opacity-70" : ""}">${escapeHtml(t.title)}</div>
-                        <div class="text-[10px] text-slate-400">${escapeHtml(formatTaskDateRange(t))} · ${escapeHtml(t.timeSlot)} · ${escapeHtml(t.category)}</div>
+                        <div class="text-[10px] text-slate-400">${escapeHtml(formatTaskDateRange(t))} · ${escapeHtml(formatDailyScheduleSummary(t, 3) || t.timeSlot)} · ${escapeHtml(t.category)}</div>
                     </button>
                     <span class="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${st.pill}">${escapeHtml(t.status)}</span>
                 </div>`;
@@ -3739,7 +4010,7 @@ export function exportScheduleExcel() {
         t.category,
         t.description || t.resultLink || "",
         t.source,
-        t.timeSlot,
+        hasCustomDailySchedule(t) ? formatDailyScheduleSummary(t, 15) : t.timeSlot,
         t.deadline ? formatDisplayDate(t.deadline) : (t.deadlineNote || ""),
         t.priority,
         t.plannedHours || 0,
@@ -4666,6 +4937,56 @@ function bindScheduleUIEvents() {
     document.getElementById("taskEndDate")?.addEventListener("change", updateTaskMultiDayHint);
     document.getElementById("taskEndDate")?.addEventListener("input", updateTaskMultiDayHint);
     document.getElementById("taskSkipSunday")?.addEventListener("change", updateTaskMultiDayHint);
+    document.getElementById("btnToggleDailySchedule")?.addEventListener("click", () => {
+        const dates = getModalSpanDates();
+        if (dates.length < 2) return;
+        modalDailyState.enabled = !modalDailyState.enabled;
+        if (modalDailyState.enabled) {
+            const slotRaw = document.getElementById("taskTimeSlot")?.value || "";
+            const mainHours = parseHours(document.getElementById("taskPlannedHours")?.value);
+            const even = mainHours > 0 ? round2(mainHours / dates.length) : "";
+            dates.forEach(ymd => {
+                if (!modalDailyState.entries[ymd]) {
+                    modalDailyState.entries[ymd] = { timeSlot: slotRaw, hours: even, hoursAuto: !even };
+                }
+            });
+        }
+        updateTaskMultiDayHint();
+    });
+    document.getElementById("btnResetDailyScheduleEven")?.addEventListener("click", () => {
+        const dates = getModalSpanDates();
+        if (dates.length < 2) return;
+        const total = parseHours(document.getElementById("taskPlannedHours")?.value);
+        const even = total > 0 ? round2(total / dates.length) : "";
+        const slotVal = document.getElementById("taskTimeSlot")?.value || "";
+        dates.forEach(ymd => {
+            modalDailyState.entries[ymd] = { timeSlot: slotVal, hours: even, hoursAuto: !even };
+        });
+        updateTaskMultiDayHint();
+    });
+    const onDailyRowEdit = (e) => {
+        const row = e.target.closest?.("[data-daily-ymd]");
+        const field = e.target?.dataset?.dailyField;
+        if (!row || !field) return;
+        const ymd = row.dataset.dailyYmd;
+        const entry = modalDailyState.entries[ymd] || (modalDailyState.entries[ymd] = { timeSlot: "", hours: "", hoursAuto: true });
+        if (field === "timeSlot") {
+            const { normalized, nextHours, nextAuto } = computeSlotSync(e.target.value, entry.hours, entry.hoursAuto);
+            if (e.type === "change" && normalized && normalized !== e.target.value) e.target.value = normalized;
+            entry.timeSlot = e.target.value;
+            entry.hours = nextHours;
+            entry.hoursAuto = nextAuto;
+            const hrsInput = row.querySelector('input[data-daily-field="hours"]');
+            if (hrsInput && String(hrsInput.value) !== String(nextHours)) hrsInput.value = nextHours;
+        } else if (field === "hours") {
+            entry.hours = e.target.value;
+            entry.hoursAuto = e.target.value.trim() === "";
+        }
+        syncDailyScheduleTotals(getModalSpanDates());
+    };
+    const dailyListEl = document.getElementById("taskDailyScheduleList");
+    dailyListEl?.addEventListener("input", onDailyRowEdit);
+    dailyListEl?.addEventListener("change", onDailyRowEdit);
     document.getElementById("btnClearTaskEndDate")?.addEventListener("click", () => {
         const endEl = document.getElementById("taskEndDate");
         const skipEl = document.getElementById("taskSkipSunday");
@@ -4695,28 +5016,6 @@ function bindScheduleUIEvents() {
         const pRange = document.getElementById("taskProgressRange");
         if (pRange) pRange.value = e.target.value;
     });
-    const computeSlotSync = (rawSlot, currentHours, currentAuto) => {
-        const info = parseTimeSlotInfo(rawSlot);
-        const isEmpty = String(currentHours ?? "").trim() === "";
-        let nextHours = currentHours;
-        let nextAuto = currentAuto;
-        if (info.hours !== null && (isEmpty || currentAuto)) {
-            nextHours = info.hours;
-            nextAuto = true;
-        } else if (info.hours === null && currentAuto) {
-            nextHours = "";
-            nextAuto = true;
-        }
-        return { normalized: info.normalized, nextHours, nextAuto };
-    };
-
-    const syncSingleComplexityAuto = () => {
-        const compEl = document.getElementById("taskComplexity");
-        if (!compEl || compEl.dataset.auto !== "1") return;
-        const hrs = parseHours(document.getElementById("taskPlannedHours")?.value);
-        const cat = document.getElementById("taskCategory")?.value || "";
-        compEl.value = inferComplexityFromHours(hrs, cat);
-    };
     document.getElementById("taskComplexity")?.addEventListener("change", (e) => {
         e.target.dataset.auto = "0";
     });
@@ -4724,6 +5023,7 @@ function bindScheduleUIEvents() {
 
     const singleSlotEl = document.getElementById("taskTimeSlot");
     const syncSingleTimeSlot = (e) => {
+        if (modalDailyState.enabled) return;
         const plannedEl = document.getElementById("taskPlannedHours");
         if (!plannedEl) return;
         const { normalized, nextHours, nextAuto } = computeSlotSync(
@@ -5074,9 +5374,11 @@ export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssi
 
     if (shifted.date === task.date && shifted.endDate === (task.endDate || "") && !assigneeChanged) return false;
 
+    const nextDailySchedule = deltaDays === 0 ? (task.dailySchedule || null) : shiftTaskDailySchedule(task, shifted.date, shifted.endDate);
     const snapshot = {
         date: task.date,
         endDate: task.endDate || "",
+        dailySchedule: task.dailySchedule ? JSON.parse(JSON.stringify(task.dailySchedule)) : null,
         weekday: task.weekday,
         assignee: task.assignee,
         assigneeId: task.assigneeId,
@@ -5086,6 +5388,7 @@ export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssi
     // Optimistic UI update (0ms)
     task.date = shifted.date;
     task.endDate = shifted.endDate;
+    task.dailySchedule = nextDailySchedule;
     task.weekday = getWeekdayLabel(shifted.date);
     if (assigneeChanged && nextMemberInfo) {
         task.assignee = nextMemberInfo.name;
@@ -5104,6 +5407,7 @@ export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssi
     const updates = {
         date: shifted.date,
         endDate: shifted.endDate,
+        dailySchedule: nextDailySchedule,
         weekday: getWeekdayLabel(shifted.date),
         updatedAt: serverTimestamp(),
         updatedBy: me.name || "Hệ thống"
@@ -5129,6 +5433,7 @@ export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssi
         console.error("[ScheduleManager] Move task error:", err);
         task.date = snapshot.date;
         task.endDate = snapshot.endDate;
+        task.dailySchedule = snapshot.dailySchedule;
         task.weekday = snapshot.weekday;
         task.assignee = snapshot.assignee;
         task.assigneeId = snapshot.assigneeId;

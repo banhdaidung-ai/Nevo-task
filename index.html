@@ -35,7 +35,7 @@
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&family=Inter:wght@300..700&display=swap" as="style">
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" as="style">
     <!-- Local CSS (critical, loads first) -->
-    <link rel="stylesheet" href="index.css?v=20261203-1">
+    <link rel="stylesheet" href="index.css?v=20261203-2">
     <!-- Tailwind CSS (render-blocking, required for layout) -->
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <!-- Non-critical JS: defer to load AFTER HTML parsing -->
@@ -3592,8 +3592,28 @@
                         <input id="taskSkipSunday" type="checkbox" class="rounded text-primary"/>
                         <span>Bỏ qua Chủ Nhật</span>
                     </label>
+                    <button type="button" id="btnToggleDailySchedule" aria-expanded="false"
+                        class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-white/90 dark:bg-slate-800 border border-indigo-300/80 dark:border-indigo-700 text-[10.5px] font-extrabold text-indigo-700 dark:text-indigo-200 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 transition-colors">
+                        <span class="material-symbols-outlined text-[13px]" aria-hidden="true">tune</span>
+                        <span id="btnToggleDailyScheduleLabel">Tùy chỉnh giờ từng ngày</span>
+                    </button>
                     <button type="button" id="btnClearTaskEndDate" class="text-[10.5px] font-extrabold text-slate-500 hover:text-rose-600 underline">Về 1 ngày</button>
                 </div>
+            </div>
+
+            <div id="taskDailySchedulePanel" class="hidden p-3 rounded-2xl bg-indigo-50/40 dark:bg-indigo-950/25 border border-indigo-200/80 dark:border-indigo-800/60 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="text-[11px] font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                        <span class="material-symbols-outlined text-[15px] text-indigo-600 dark:text-indigo-400" aria-hidden="true">schedule</span>
+                        <span>Khung giờ &amp; thời lượng riêng cho từng ngày</span>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <span id="taskDailyScheduleTotal" class="text-[11px] font-black text-primary">Tổng: 0h</span>
+                        <button type="button" id="btnResetDailyScheduleEven" class="text-[10.5px] font-bold text-indigo-600 dark:text-indigo-300 hover:underline">Chia đều lại</button>
+                    </div>
+                </div>
+                <div id="taskDailyScheduleList" class="space-y-1.5 max-h-56 overflow-y-auto pr-1"></div>
+                <p class="text-[10px] text-slate-500 dark:text-slate-400">Nhập khung giờ (VD: 08:00–12:00, 13:30–15:30) để tự tính giờ từng ngày. Tổng giờ dự kiến bên dưới sẽ tự cộng dồn.</p>
             </div>
 
             <div id="taskMultiAssignWrapper" class="hidden p-3 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700">
@@ -4179,7 +4199,7 @@
 <script type="module" src="security-utils.js?v=20261201-1"></script>
 <script type="module" src="main.js?v=20261201-2"></script>
 <script type="module" src="orders-manager.js?v=20261202-2"></script>
-<script type="module" src="schedule-manager.js?v=20261203-1"></script>
+<script type="module" src="schedule-manager.js?v=20261203-2"></script>
 <script type="module" src="notifications-palette.js?v=20261201-2"></script>
 <script type="module" src="collaboration-kanban.js?v=20261201-2"></script>
 

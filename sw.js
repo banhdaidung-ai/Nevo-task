@@ -3,7 +3,7 @@
   Strategy: Network-First for HTML/JS/CSS (always fresh code after deploy), Cache fallback when offline.
 */
 
-const CACHE_NAME = 'nevo-task-pwa-v3.10';
+const CACHE_NAME = 'nevo-task-pwa-v3.11';
 const CORE_ASSETS = [
   './index.html',
   './login.html',
