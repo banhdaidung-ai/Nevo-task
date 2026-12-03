@@ -35,7 +35,7 @@
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Manrope:wght@200..800&family=Inter:wght@300..700&display=swap" as="style">
     <link rel="preload" href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" as="style">
     <!-- Local CSS (critical, loads first) -->
-    <link rel="stylesheet" href="index.css?v=20261202-2">
+    <link rel="stylesheet" href="index.css?v=20261203-1">
     <!-- Tailwind CSS (render-blocking, required for layout) -->
     <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
     <!-- Non-critical JS: defer to load AFTER HTML parsing -->
@@ -3563,10 +3563,14 @@
                 1. Kế hoạch công việc
             </div>
 
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 <div>
-                    <label for="taskDate" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Ngày thực hiện * <span id="taskWeekdayBadge" class="ml-1 text-[10px] font-black text-primary"></span></label>
+                    <label for="taskDate" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Ngày bắt đầu * <span id="taskWeekdayBadge" class="ml-1 text-[10px] font-black text-primary"></span></label>
                     <input id="taskDate" type="date" required class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold"/>
+                </div>
+                <div>
+                    <label for="taskEndDate" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Đến ngày <span class="text-[10px] font-semibold text-slate-400">(dài ngày)</span></label>
+                    <input id="taskEndDate" type="date" title="Để trống nếu công việc chỉ làm trong 1 ngày" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-bold"/>
                 </div>
                 <div>
                     <label for="taskAssignee" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Người thực hiện *</label>
@@ -3575,6 +3579,20 @@
                 <div>
                     <label for="taskApprover" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1">Người giao / duyệt</label>
                     <input id="taskApprover" type="text" placeholder="VD: Bành Ka" class="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-medium"/>
+                </div>
+            </div>
+
+            <div id="taskMultiDayInfoBar" class="hidden px-3 py-2 rounded-xl bg-indigo-50/80 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/60 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                <div class="flex items-center gap-1.5 font-bold text-indigo-800 dark:text-indigo-200">
+                    <span class="material-symbols-outlined text-[15px]" aria-hidden="true">date_range</span>
+                    <span id="taskMultiDaySummaryText">Kéo dài 2 ngày</span>
+                </div>
+                <div class="flex items-center gap-3">
+                    <label id="taskSkipSundayWrap" class="hidden inline-flex items-center gap-1.5 font-bold text-indigo-700 dark:text-indigo-300 cursor-pointer">
+                        <input id="taskSkipSunday" type="checkbox" class="rounded text-primary"/>
+                        <span>Bỏ qua Chủ Nhật</span>
+                    </label>
+                    <button type="button" id="btnClearTaskEndDate" class="text-[10.5px] font-extrabold text-slate-500 hover:text-rose-600 underline">Về 1 ngày</button>
                 </div>
             </div>
 
@@ -4161,7 +4179,7 @@
 <script type="module" src="security-utils.js?v=20261201-1"></script>
 <script type="module" src="main.js?v=20261201-2"></script>
 <script type="module" src="orders-manager.js?v=20261202-2"></script>
-<script type="module" src="schedule-manager.js?v=20261202-2"></script>
+<script type="module" src="schedule-manager.js?v=20261203-1"></script>
 <script type="module" src="notifications-palette.js?v=20261201-2"></script>
 <script type="module" src="collaboration-kanban.js?v=20261201-2"></script>
 

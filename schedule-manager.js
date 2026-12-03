@@ -210,6 +210,154 @@ function getWeekdayLabel(ymd) {
     return WEEKDAY_NAMES[new Date(y, m - 1, d).getDay()] || "";
 }
 
+// ===== MULTI-DAY TASK HELPERS (date -> endDate, optional skipSunday) =====
+
+const MAX_TASK_SPAN_DAYS = 60;
+
+/** Parse YYYY-MM-DD into a local Date (never via new Date("YYYY-MM-DD") to avoid UTC shifts). */
+function parseLocalYMD(ymd) {
+    if (!ymd || !/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+    const [y, m, d] = ymd.split("-").map(Number);
+    return new Date(y, m - 1, d);
+}
+
+/** Whole-day difference (toYmd - fromYmd), DST-safe. */
+function diffYmdDays(fromYmd, toYmd) {
+    const a = parseLocalYMD(fromYmd);
+    const b = parseLocalYMD(toYmd);
+    if (!a || !b) return 0;
+    return Math.round((Date.UTC(b.getFullYear(), b.getMonth(), b.getDate()) - Date.UTC(a.getFullYear(), a.getMonth(), a.getDate())) / 86400000);
+}
+
+function shiftYmdByDays(ymd, deltaDays) {
+    const norm = normalizeDateYMD(ymd);
+    if (!norm) return "";
+    const [y, m, d] = norm.split("-").map(Number);
+    const dt = new Date(y, m - 1, d);
+    dt.setDate(dt.getDate() + deltaDays);
+    return toYMD(dt);
+}
+
+/** Return a valid end date (> start) or "" for single-day tasks; clamps to MAX_TASK_SPAN_DAYS. */
+function normalizeEndDate(startYmd, rawEndDate) {
+    const start = normalizeDateYMD(startYmd);
+    const end = normalizeDateYMD(rawEndDate);
+    if (!start || !end || end <= start) return "";
+    if (diffYmdDays(start, end) >= MAX_TASK_SPAN_DAYS) return shiftYmdByDays(start, MAX_TASK_SPAN_DAYS - 1);
+    return end;
+}
+
+function rangeContainsSunday(startYmd, endYmd) {
+    const s = parseLocalYMD(startYmd);
+    const e = parseLocalYMD(endYmd);
+    if (!s || !e || e < s) return false;
+    const cur = new Date(s);
+    for (let i = 0; i < MAX_TASK_SPAN_DAYS && cur <= e; i++) {
+        if (cur.getDay() === 0) return true;
+        cur.setDate(cur.getDate() + 1);
+    }
+    return false;
+}
+
+/** All working dates (YYYY-MM-DD) a task occupies. Single-day tasks return [date]. */
+function getTaskSpanDates(task) {
+    if (!task?.date) return [];
+    const end = normalizeEndDate(task.date, task.endDate);
+    if (!end) return [task.date];
+    const result = [];
+    const cur = parseLocalYMD(task.date);
+    const last = parseLocalYMD(end);
+    const skipSun = Boolean(task.skipSunday);
+    for (let i = 0; i < MAX_TASK_SPAN_DAYS && cur <= last; i++) {
+        if (!(skipSun && cur.getDay() === 0)) result.push(toYMD(cur));
+        cur.setDate(cur.getDate() + 1);
+    }
+    return result.length > 0 ? result : [task.date];
+}
+
+/** Position of a day inside a task span, or null when the task does not occur that day. */
+function getTaskDaySpanInfo(task, ymd) {
+    if (!task?.date) return null;
+    if (!task.endDate || task.endDate <= task.date) {
+        return task.date === ymd
+            ? { dayIndex: 1, totalDays: 1, isMultiDay: false, isStart: true, isEnd: true }
+            : null;
+    }
+    if (ymd < task.date || ymd > task.endDate) return null;
+    const dates = getTaskSpanDates(task);
+    const idx = dates.indexOf(ymd);
+    if (idx === -1) return null;
+    return {
+        dayIndex: idx + 1,
+        totalDays: dates.length,
+        isMultiDay: dates.length > 1,
+        isStart: idx === 0,
+        isEnd: idx === dates.length - 1
+    };
+}
+
+function taskOccursOnDate(task, ymd) {
+    return Boolean(getTaskDaySpanInfo(task, ymd));
+}
+
+function taskOverlapsRange(task, rangeStartYmd, rangeEndYmd) {
+    if (!task?.date) return false;
+    const effEnd = task.endDate && task.endDate > task.date ? task.endDate : task.date;
+    if (effEnd < rangeStartYmd || task.date > rangeEndYmd) return false;
+    if (!task.skipSunday || effEnd === task.date) return true;
+    return getTaskSpanDates(task).some(d => d >= rangeStartYmd && d <= rangeEndYmd);
+}
+
+/** Planned hours allocated to one day (evenly split across the task's working days). */
+function getTaskHoursForDate(task, ymd) {
+    const info = getTaskDaySpanInfo(task, ymd);
+    if (!info) return 0;
+    const total = Number(task.plannedHours) || 0;
+    return info.isMultiDay ? round2(total / info.totalDays) : total;
+}
+
+function getTaskHoursInDates(task, ymdList) {
+    return round2((ymdList || []).reduce((sum, d) => sum + getTaskHoursForDate(task, d), 0));
+}
+
+function formatTaskDateRange(task, includeYear = true) {
+    if (!task?.date) return "";
+    const dates = getTaskSpanDates(task);
+    if (dates.length <= 1) {
+        const full = formatDisplayDate(task.date);
+        return includeYear ? full : full.slice(0, 5);
+    }
+    const startFull = formatDisplayDate(dates[0]);
+    const endFull = formatDisplayDate(dates[dates.length - 1]);
+    return `${startFull.slice(0, 5)} → ${includeYear ? endFull : endFull.slice(0, 5)} (${dates.length} ngày)`;
+}
+
+/** Shift a (multi-day) task by deltaDays, preserving its number of working days. */
+function shiftTaskSpanDates(task, deltaDays) {
+    if (!task?.date) return { date: "", endDate: "" };
+    if (!task.endDate || task.endDate <= task.date) {
+        return { date: shiftYmdByDays(task.date, deltaDays), endDate: "" };
+    }
+    if (!task.skipSunday) {
+        return { date: shiftYmdByDays(task.date, deltaDays), endDate: shiftYmdByDays(task.endDate, deltaDays) };
+    }
+    const workCount = getTaskSpanDates(task).length;
+    let nextStart = shiftYmdByDays(task.date, deltaDays);
+    if (parseLocalYMD(nextStart)?.getDay() === 0) {
+        nextStart = shiftYmdByDays(nextStart, deltaDays >= 0 ? 1 : -1);
+    }
+    let count = 0;
+    let nextEnd = nextStart;
+    const cur = parseLocalYMD(nextStart);
+    for (let i = 0; i < MAX_TASK_SPAN_DAYS * 2; i++) {
+        if (cur.getDay() !== 0) count++;
+        nextEnd = toYMD(cur);
+        if (count >= workCount) break;
+        cur.setDate(cur.getDate() + 1);
+    }
+    return { date: nextStart, endDate: nextEnd > nextStart ? nextEnd : "" };
+}
+
 /** Parse numeric hours supporting Vietnamese comma decimals (e.g. "1,5" -> 1.5). */
 function parseHours(val) {
     if (typeof val === "number") return Number.isFinite(val) && val >= 0 ? Math.round(val * 100) / 100 : 0;
@@ -507,6 +655,8 @@ function startTasksListener() {
                 id: docSnap.id,
                 ...raw,
                 date: dateYMD,
+                endDate: normalizeEndDate(dateYMD, raw.endDate),
+                skipSunday: Boolean(raw.skipSunday),
                 assignee,
                 assigneeId: raw.assigneeId || memberInfo.empId || "",
                 department: raw.department || memberInfo.dept || "",
@@ -819,7 +969,7 @@ export function clearScheduleReturnContext() {
     syncScheduleReturnUI();
 }
 
-export function jumpToOrderByCode(orderCode, event, taskId = "") {
+export function jumpToOrderByCode(orderCode, event, taskId = "", clickedYmd = "") {
     if (event) event.stopPropagation();
     const clean = String(orderCode || "").replace(/^#/, "").trim().toUpperCase();
     if (!clean) return;
@@ -840,7 +990,7 @@ export function jumpToOrderByCode(orderCode, event, taskId = "") {
         orderId: found.id,
         orderCode: clean,
         taskTitle: task?.title || "",
-        taskDate: task?.date || "",
+        taskDate: clickedYmd || task?.date || "",
         taskAssignee: task?.assignee || "",
         view: state.currentView,
         anchorTime: state.anchorDate.getTime(),
@@ -910,7 +1060,13 @@ export function returnToScheduleFromOrder() {
         const esc = (v) => (window.CSS && CSS.escape ? CSS.escape(v) : String(v).replace(/"/g, '\\"'));
         let el = null;
         if (ctx.taskId) {
-            const candidates = Array.from(document.querySelectorAll(`[data-schedule-task-id="${esc(ctx.taskId)}"]`));
+            let candidates = [];
+            if (ctx.taskDate) {
+                candidates = Array.from(document.querySelectorAll(`[data-schedule-task-id="${esc(ctx.taskId)}"][data-schedule-task-ymd="${esc(ctx.taskDate)}"]`));
+            }
+            if (candidates.length === 0) {
+                candidates = Array.from(document.querySelectorAll(`[data-schedule-task-id="${esc(ctx.taskId)}"]`));
+            }
             el = candidates.find(node => node.offsetParent !== null) || candidates[0] || null;
         }
         if (!el && ctx.orderId) {
@@ -1143,6 +1299,9 @@ function updateMobileFilterBadge() {
 function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
     const mobile = Boolean(opts.mobile);
     const compact = Boolean(opts.compact) && !mobile;
+    const displayYmd = opts.displayYmd || t.date;
+    const span = getTaskDaySpanInfo(t, displayYmd) || { dayIndex: 1, totalDays: 1, isMultiDay: false, isStart: true, isEnd: true };
+    const displayHours = span.isMultiDay ? round2((t.plannedHours || 0) / span.totalDays) : (t.plannedHours || 0);
     const overdue = isOverdue(t, todayYMD);
     const style = getStatusBadgeStyle(t.status, overdue);
     const editable = canEditTask(t);
@@ -1188,7 +1347,11 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
 
     const dragCls = !mobile && editable ? "schedule-draggable-card" : "";
     const dragAttrs = !mobile && editable
-        ? `data-drag-task-id="${idEsc}" data-drag-source-ymd="${escapeHtml(t.date)}" data-drag-assignee="${escapeHtml(t.assignee)}"`
+        ? `data-drag-task-id="${idEsc}" data-drag-source-ymd="${escapeHtml(displayYmd)}" data-drag-assignee="${escapeHtml(t.assignee)}"`
+        : "";
+    const taskDataAttrs = `data-schedule-task-id="${idEsc}" data-schedule-task-ymd="${escapeHtml(displayYmd)}"${span.isMultiDay ? ' data-multiday="1"' : ""}`;
+    const multiDayPill = span.isMultiDay
+        ? `<span class="schedule-multiday-pill" title="Công việc dài ngày: ${escapeHtml(formatTaskDateRange(t))}${t.skipSunday ? " · Bỏ qua CN" : ""} · Tổng ${formatNum(t.plannedHours || 0)}h"><span class="material-symbols-outlined text-[11px]" aria-hidden="true">date_range</span>Ngày ${span.dayIndex}/${span.totalDays}</span>`
         : "";
     const dragHandle = !mobile && editable
         ? `<button type="button" class="schedule-drag-handle shrink-0" data-drag-handle="1"
@@ -1227,28 +1390,30 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
         const rawSlot = String(t.timeSlot || "").trim();
         const showSlot = Boolean(rawSlot && rawSlot !== "Linh hoạt");
         const showCompactStatus = overdue || (!isDone && t.status !== "Chưa bắt đầu");
-        const hasTopRow = Boolean(showSlot || assigneePill || prioBadge || showCompactStatus);
+        const hasTopRow = Boolean(showSlot || assigneePill || prioBadge || showCompactStatus || span.isMultiDay);
 
         const compactTopRow = hasTopRow
             ? `<div class="flex items-center justify-between gap-1 mb-1 min-w-0">
-                    <span class="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 truncate">${showSlot ? escapeHtml(rawSlot) : ""}</span>
+                    <div class="flex items-center gap-1 min-w-0">${multiDayPill}<span class="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 truncate">${showSlot ? escapeHtml(rawSlot) : ""}</span></div>
                     <div class="flex items-center gap-1 shrink-0">${assigneePill}${prioBadge}${showCompactStatus ? statusBtn : ""}${dragHandle}</div>
                 </div>`
             : "";
 
         const cCode = t.complexity || resolveTaskComplexity("", t.plannedHours, t.category);
         const cPts = t.complexityPoints || getComplexityPoints(cCode);
+        const orderJumpArgs = `'${escapeHtml(linkedCodeClean)}', event, '${idEsc}', '${escapeHtml(displayYmd)}'`;
+        const hoursTitle = span.isMultiDay ? ` · Tổng ${formatNum(t.plannedHours || 0)}h / ${span.totalDays} ngày` : "";
         const compactMetaRow = `<div class="flex items-center justify-between gap-1 mt-1.5 min-w-0">
                 <div class="flex items-center gap-1 min-w-0 flex-wrap">
                     <span class="px-1.5 py-0.5 rounded text-[9px] font-semibold border truncate max-w-[6.5rem] ${catStyle.badge}">${escapeHtml(t.category)}</span>
-                    ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event, '${idEsc}')" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200/80 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800/70">#${escapeHtml(linkedCodeClean)}</button>` : ""}
+                    ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode(${orderJumpArgs})" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-50 text-rose-700 border border-rose-200/80 hover:bg-rose-100 dark:bg-rose-950/60 dark:text-rose-200 dark:border-rose-800/70">#${escapeHtml(linkedCodeClean)}</button>` : ""}
                     ${t.blocker ? `<span title="Vướng mắc: ${escapeHtml(t.blocker)}" class="inline-flex items-center text-rose-600 dark:text-rose-400"><span class="material-symbols-outlined text-[13px]">warning</span></span>` : ""}
                     ${linkHref ? `<a href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Mở minh chứng" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline"><span class="material-symbols-outlined text-[13px]">link</span></a>` : ""}
                 </div>
-                <span class="shrink-0 text-[9px] font-bold text-slate-400 dark:text-slate-400 whitespace-nowrap" title="Độ khó ${cCode} (${cPts} điểm quy đổi)">${cCode}·${cPts}đ${t.plannedHours ? ` · ${formatNum(t.plannedHours)}h` : ""}</span>
+                <span class="shrink-0 text-[9px] font-bold text-slate-400 dark:text-slate-400 whitespace-nowrap" title="Độ khó ${cCode} (${cPts} điểm quy đổi)${hoursTitle}">${cCode}·${cPts}đ${displayHours ? ` · ${formatNum(displayHours)}h${span.isMultiDay ? "/ng" : ""}` : ""}</span>
             </div>`;
 
-        return `<div data-schedule-task-id="${idEsc}" class="schedule-task-card cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
+        return `<div ${taskDataAttrs} class="schedule-task-card cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
                 onclick="window.openScheduleTaskModal('${idEsc}')">
                 ${compactTopRow}
                 <div class="flex items-start gap-1">
@@ -1262,23 +1427,24 @@ function buildWeeklyTaskCardHtml(t, todayYMD, opts = {}) {
 
     const cCodeFull = t.complexity || resolveTaskComplexity("", t.plannedHours, t.category);
     const cPtsFull = t.complexityPoints || getComplexityPoints(cCodeFull);
+    const orderJumpArgsFull = `'${escapeHtml(linkedCodeClean)}', event, '${idEsc}', '${escapeHtml(displayYmd)}'`;
     const metaRow = `<div class="flex flex-wrap items-center gap-1">
             <span class="px-1.5 py-0.5 rounded text-[9px] font-bold border ${catStyle.badge}">${escapeHtml(t.category)}</span>
             <span class="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-indigo-50 text-indigo-700 dark:bg-indigo-950/50 dark:text-indigo-300" title="Độ khó ${cCodeFull} (${cPtsFull} điểm quy đổi)">${cCodeFull}·${cPtsFull}đ</span>
-            ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(linkedCodeClean)}', event, '${idEsc}')" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100/90 text-rose-700 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-200">#${escapeHtml(linkedCodeClean)}</button>` : ""}
+            ${linkedCodeClean ? `<button type="button" onclick="window.jumpToOrderByCode(${orderJumpArgsFull})" title="Mở đơn hàng #${escapeHtml(linkedCodeClean)}" class="px-1.5 py-0.5 rounded text-[9px] font-black bg-rose-100/90 text-rose-700 hover:bg-rose-200 dark:bg-rose-900/60 dark:text-rose-200">#${escapeHtml(linkedCodeClean)}</button>` : ""}
             ${t.source === "Việc phát sinh" ? `<span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-100/80 text-amber-800 dark:bg-amber-900/50 dark:text-amber-200">Phát sinh</span>` : ""}
             ${t.plannedQtyRaw ? `<span class="text-[9px] font-bold opacity-75">${escapeHtml(t.plannedQtyRaw)} ${escapeHtml(t.unit || "")}</span>` : ""}
-            ${t.plannedHours ? `<span class="text-[9px] font-bold opacity-75">· ${formatNum(t.plannedHours)}h</span>` : ""}
+            ${t.plannedHours ? `<span class="text-[9px] font-bold opacity-75">· ${span.isMultiDay ? `${formatNum(displayHours)}h/ng (tổng ${formatNum(t.plannedHours)}h)` : `${formatNum(t.plannedHours)}h`}</span>` : ""}
             ${linkHref ? `<a href="${escapeHtml(linkHref)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" title="Mở minh chứng" class="inline-flex items-center text-blue-600 dark:text-blue-400 hover:underline"><span class="material-symbols-outlined text-[13px]">link</span></a>` : ""}
             ${t.blocker ? `<span title="Vướng mắc: ${escapeHtml(t.blocker)}" class="inline-flex items-center text-rose-600 dark:text-rose-400"><span class="material-symbols-outlined text-[13px]">warning</span></span>` : ""}
         </div>`;
 
     const headRow = `<div class="flex flex-wrap items-center justify-between gap-x-1 gap-y-0.5 mb-1">
-            <span class="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">${escapeHtml(t.timeSlot || "Linh hoạt")}</span>
+            <div class="flex items-center gap-1 min-w-0">${multiDayPill}<span class="text-[9.5px] font-bold text-slate-500 dark:text-slate-400 whitespace-nowrap">${escapeHtml(t.timeSlot || "Linh hoạt")}</span></div>
             <div class="flex items-center gap-1 min-w-0">${assigneePill}${prioBadge}${statusBtn}${dragHandle}</div>
         </div>`;
 
-    return `<div data-schedule-task-id="${idEsc}" class="schedule-task-card is-comfortable cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
+    return `<div ${taskDataAttrs} class="schedule-task-card is-comfortable cursor-pointer ${leftBorder} ${stateCls} ${dragCls}" ${dragAttrs} title="${tip}"
             onclick="window.openScheduleTaskModal('${idEsc}')">
             ${headRow}
             <p class="${mobile ? "text-xs" : "text-[11px] line-clamp-4"} font-bold text-slate-800 dark:text-slate-100 leading-snug mb-1.5 ${isDone ? "line-through text-slate-500 dark:text-slate-400" : ""}">${escapeHtml(t.title)}</p>
@@ -1317,7 +1483,7 @@ function buildWeeklyOrderCardHtml(o, ymd, memberName, canAddForMember, opts = {}
 
 /** Danh sách việc + đơn của một thành viên trong một ngày (đã loại đơn trùng với việc). */
 function getMemberDayItems(member, ymd, ctx) {
-    const dayTasks = ctx.filteredTasks.filter(t => t.date === ymd && t.assignee === member.name);
+    const dayTasks = ctx.filteredTasks.filter(t => taskOccursOnDate(t, ymd) && t.assignee === member.name);
     const dayOrders = (ctx.ordersByDay[ymd] || [])
         .filter(o => getOrderAssignees(o).includes(member.name) && !isOrderLinkedInDay(o, dayTasks));
     return { dayTasks, dayOrders };
@@ -1353,7 +1519,7 @@ export function renderWeeklySchedule() {
         addCandidate(f.user);
     } else {
         // Include members with tasks this week, Creative assignees on orders, and Creative department members
-        filteredTasks.forEach(t => { if (weekYmds.includes(t.date)) addCandidate(t.assignee); });
+        filteredTasks.forEach(t => { if (taskOverlapsRange(t, weekYmds[0], weekYmds[6])) addCandidate(t.assignee); });
         weekYmds.forEach(ymd => {
             getFilteredOrdersForDate(ymd).forEach(o => getOrderAssignees(o).forEach(name => {
                 if (isCreativeDepartment(resolveMemberInfo(name).dept)) addCandidate(name);
@@ -1367,8 +1533,8 @@ export function renderWeeklySchedule() {
     }
 
     const members = Array.from(memberSet.values()).sort((a, b) => {
-        const aHas = filteredTasks.some(t => weekYmds.includes(t.date) && t.assignee === a.name);
-        const bHas = filteredTasks.some(t => weekYmds.includes(t.date) && t.assignee === b.name);
+        const aHas = filteredTasks.some(t => taskOverlapsRange(t, weekYmds[0], weekYmds[6]) && t.assignee === a.name);
+        const bHas = filteredTasks.some(t => taskOverlapsRange(t, weekYmds[0], weekYmds[6]) && t.assignee === b.name);
         if (aHas !== bHas) return aHas ? -1 : 1;
         return a.name.localeCompare(b.name, "vi");
     });
@@ -1481,9 +1647,9 @@ function renderWeeklyDesktop(ctx) {
     weekDates.forEach((d, idx) => {
         const ymd = weekYmds[idx];
         const isToday = ymd === todayYMD;
-        const dayMemberTasks = filteredTasks.filter(t => t.date === ymd && memberNames.has(t.assignee));
+        const dayMemberTasks = filteredTasks.filter(t => taskOccursOnDate(t, ymd) && memberNames.has(t.assignee));
         const dayCount = dayMemberTasks.length;
-        const dayTotalHours = round2(dayMemberTasks.reduce((s, t) => s + (t.plannedHours || 0), 0));
+        const dayTotalHours = round2(dayMemberTasks.reduce((s, t) => s + getTaskHoursForDate(t, ymd), 0));
         headHtml += `<th scope="col" style="${dayColStyle}" class="schedule-day-th py-2.5 px-2 text-center border-b border-slate-200/80 dark:border-slate-800 ${isToday ? "bg-rose-50 dark:bg-[#2a1220] text-rose-600 dark:text-rose-400" : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200"}">
             <div class="text-xs font-black tracking-tight truncate">${dayLabels[idx]}${isToday ? " · Nay" : ""}</div>
             <div class="text-[10px] font-bold opacity-65 mt-0.5 truncate">${d.getDate()}/${d.getMonth() + 1}${dayCount > 0 ? ` · ${dayCount} việc${dayTotalHours > 0 ? ` · ${formatNum(dayTotalHours)}h` : ""}` : ""}</div>
@@ -1494,10 +1660,10 @@ function renderWeeklyDesktop(ctx) {
 
     let bodyHtml = "";
     members.forEach(member => {
-        const weekMemberTasks = filteredTasks.filter(t => weekYmds.includes(t.date) && t.assignee === member.name);
+        const weekMemberTasks = filteredTasks.filter(t => taskOverlapsRange(t, weekYmds[0], weekYmds[6]) && t.assignee === member.name);
         const doneCount = weekMemberTasks.filter(t => t.status === "Hoàn thành").length;
         const totalCount = weekMemberTasks.length;
-        const weekHours = round2(weekMemberTasks.reduce((sum, t) => sum + (t.plannedHours || 0), 0));
+        const weekHours = round2(weekMemberTasks.reduce((sum, t) => sum + getTaskHoursInDates(t, weekYmds), 0));
         const pct = totalCount > 0 ? Math.round((doneCount / totalCount) * 100) : 0;
         const barColor = pct >= 80 ? "bg-emerald-500" : pct >= 40 ? "bg-amber-500" : "bg-rose-500";
         const canAddForMember = canManage || (canAdd && canonicalName(me.name) === member.name);
@@ -1544,7 +1710,7 @@ function renderWeeklyDesktop(ctx) {
                 : "";
             const tdBase = `schedule-day-cell ${canAddForMember ? "schedule-drop-cell" : ""} py-2 px-1.5 align-top group/cell ${isToday ? "is-today-col" : ""}`;
 
-            const dayHours = round2(dayTasks.reduce((s, t) => s + (t.plannedHours || 0), 0));
+            const dayHours = round2(dayTasks.reduce((s, t) => s + getTaskHoursForDate(t, ymd), 0));
 
             if (isCollapsed) {
                 const total = dayTasks.length + dayOrders.length;
@@ -1577,7 +1743,7 @@ function renderWeeklyDesktop(ctx) {
             const hiddenCount = orderedTasks.length - visibleTasks.length;
 
             let cellCards = buildDailyCapacityStripHtml(dayHours, dayTasks.length);
-            visibleTasks.forEach(t => { cellCards += buildWeeklyTaskCardHtml(t, todayYMD, { compact }); });
+            visibleTasks.forEach(t => { cellCards += buildWeeklyTaskCardHtml(t, todayYMD, { compact, displayYmd: ymd }); });
             if (canCollapseOverflow) {
                 const cellKeyJs = escapeJsStr(cellKey);
                 cellCards += isCellExpanded
@@ -1667,7 +1833,7 @@ function renderWeeklyMobile(ctx) {
             const n = dayTasks.length + dayOrders.length;
             if (n === 0 && !canAddForMember) return;
             shown++;
-            const wk = filteredTasks.filter(t => weekYmds.includes(t.date) && t.assignee === m.name);
+            const wk = filteredTasks.filter(t => taskOverlapsRange(t, weekYmds[0], weekYmds[6]) && t.assignee === m.name);
             const wkDone = wk.filter(t => t.status === "Hoàn thành").length;
             content += `<div class="flex items-center justify-between gap-2 px-3 py-2 bg-slate-50/80 dark:bg-slate-800/50 border-y border-slate-100 dark:border-slate-800">
                     <button type="button" onclick="window.openMemberScorecard('${escapeJsStr(m.name)}')" class="flex items-center gap-2 min-w-0 text-left">
@@ -1681,7 +1847,7 @@ function renderWeeklyMobile(ctx) {
                 </div>`;
             if (n > 0) {
                 content += `<div class="px-3 pt-2">`;
-                dayTasks.forEach(t => { content += buildWeeklyTaskCardHtml(t, todayYMD, { mobile: true }); });
+                dayTasks.forEach(t => { content += buildWeeklyTaskCardHtml(t, todayYMD, { mobile: true, displayYmd: ymd }); });
                 dayOrders.forEach(o => { content += buildWeeklyOrderCardHtml(o, ymd, m.name, canAddForMember, { mobile: true }); });
                 content += `</div>`;
             }
@@ -1701,7 +1867,7 @@ function renderWeeklyMobile(ctx) {
             members.forEach(m => {
                 const canAddForMember = canManage || (canAdd && canonicalName(me.name) === m.name);
                 const { dayTasks, dayOrders } = getMemberDayItems(m, ymd, ctx);
-                dayTasks.forEach(t => { dayHtml += buildWeeklyTaskCardHtml(t, todayYMD, { mobile: true, showAssignee: showAssigneePill }); });
+                dayTasks.forEach(t => { dayHtml += buildWeeklyTaskCardHtml(t, todayYMD, { mobile: true, showAssignee: showAssigneePill, displayYmd: ymd }); });
                 dayOrders.forEach(o => { dayHtml += buildWeeklyOrderCardHtml(o, ymd, m.name, canAddForMember, { mobile: true, showAssignee: showAssigneePill }); });
             });
             content += `<div class="flex items-center justify-between gap-2 px-3 py-2 border-y border-slate-100 dark:border-slate-800 ${isToday ? "bg-rose-50 dark:bg-[#2a1220]" : "bg-slate-50/80 dark:bg-slate-800/50"}">
@@ -1743,7 +1909,7 @@ export function renderMonthlyCalendar() {
     const dayData = {};
     for (let d = 1; d <= daysInMonth; d++) {
         const ymd = `${monthPrefix}-${String(d).padStart(2, "0")}`;
-        const dayTasks = filteredTasks.filter(t => t.date === ymd);
+        const dayTasks = filteredTasks.filter(t => taskOccursOnDate(t, ymd));
         const dayOrders = getFilteredOrdersForDate(ymd).filter(o => !isOrderLinkedInDay(o, dayTasks));
         dayData[ymd] = { dayTasks, dayOrders, total: dayTasks.length + dayOrders.length };
     }
@@ -1775,6 +1941,13 @@ export function renderMonthlyCalendar() {
             const isDone = t.status === "Hoàn thành";
             const monthEditable = canEditTask(t);
             const idEsc = escapeHtml(t.id);
+            const span = getTaskDaySpanInfo(t, ymd) || { dayIndex: 1, totalDays: 1, isMultiDay: false, isStart: true, isEnd: true };
+            const spanCornerCls = span.isMultiDay
+                ? (span.isStart ? "is-span-start" : span.isEnd ? "is-span-end" : "is-span-mid")
+                : "";
+            const spanBadgeHtml = span.isMultiDay
+                ? `<span class="px-1 rounded bg-indigo-100/90 dark:bg-indigo-900/70 text-indigo-700 dark:text-indigo-200 text-[8.5px] font-black shrink-0" title="Ngày ${span.dayIndex}/${span.totalDays}">${span.dayIndex}/${span.totalDays}</span>`
+                : "";
             const dragAttrs = !mobile && monthEditable
                 ? `data-drag-task-id="${idEsc}" data-drag-source-ymd="${ymd}" data-drag-assignee="${escapeHtml(t.assignee)}"`
                 : "";
@@ -1793,14 +1966,15 @@ export function renderMonthlyCalendar() {
                     </button>`
                 : "";
             itemsHtml += `
-                <div role="button" tabindex="0" data-schedule-task-id="${idEsc}" ${dragAttrs}
+                <div role="button" tabindex="0" data-schedule-task-id="${idEsc}" data-schedule-task-ymd="${ymd}" ${span.isMultiDay ? 'data-multiday="1"' : ""} ${dragAttrs}
                     onclick="window.openScheduleTaskModal('${idEsc}')"
                     onkeydown="if(event.key==='Enter'||event.key===' '){if(event.target===this){event.preventDefault();window.openScheduleTaskModal('${idEsc}')}}"
                     title="${escapeHtml(t.title)}"
-                    class="w-full mb-1 pr-1 rounded-lg border-l-2 text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer hover:brightness-95 transition-all ${style.card} ${isDone ? "opacity-75" : ""} ${!mobile && monthEditable ? "schedule-draggable-card" : ""}">
+                    class="w-full mb-1 pr-1 rounded-lg border-l-2 text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer hover:brightness-95 transition-all schedule-month-task-pill ${spanCornerCls} ${style.card} ${isDone ? "opacity-75" : ""} ${!mobile && monthEditable ? "schedule-draggable-card" : ""}">
                     ${leadHtml}
+                    ${spanBadgeHtml}
                     <span class="flex-1 min-w-0 text-left truncate py-1 ${isDone ? "line-through opacity-80" : ""}">${escapeHtml(shortOwner + t.title)}</span>
-                    ${t.linkedOrderCode ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(String(t.linkedOrderCode).replace(/^#/, "").trim())}', event, '${idEsc}')" title="Mở đơn #${escapeHtml(String(t.linkedOrderCode).replace(/^#/, "").trim())}" class="px-1 py-0.5 rounded bg-rose-100/90 dark:bg-rose-950/70 text-rose-700 dark:text-rose-200 text-[8.5px] font-black shrink-0 hover:bg-rose-200">#${escapeHtml(String(t.linkedOrderCode).replace(/^#/, "").trim())}</button>` : ""}
+                    ${t.linkedOrderCode ? `<button type="button" onclick="window.jumpToOrderByCode('${escapeHtml(String(t.linkedOrderCode).replace(/^#/, "").trim())}', event, '${idEsc}', '${ymd}')" title="Mở đơn #${escapeHtml(String(t.linkedOrderCode).replace(/^#/, "").trim())}" class="px-1 py-0.5 rounded bg-rose-100/90 dark:bg-rose-950/70 text-rose-700 dark:text-rose-200 text-[8.5px] font-black shrink-0 hover:bg-rose-200">#${escapeHtml(String(t.linkedOrderCode).replace(/^#/, "").trim())}</button>` : ""}
                     ${dragHandle}
                 </div>`;
         });
@@ -1886,7 +2060,7 @@ export function renderMonthlyCalendar() {
     if (sel.total === 0) {
         detailHtml += `<p class="py-6 text-center text-xs font-bold text-slate-400">Chưa có công việc trong ngày này</p>`;
     } else {
-        sel.dayTasks.forEach(t => { detailHtml += buildWeeklyTaskCardHtml(t, todayYMD, { mobile: true, showAssignee }); });
+        sel.dayTasks.forEach(t => { detailHtml += buildWeeklyTaskCardHtml(t, todayYMD, { mobile: true, showAssignee, displayYmd: selected }); });
         sel.dayOrders.forEach(o => {
             const assignee = getOrderAssignees(o)[0] || "";
             const canAddOrder = Boolean(assignee) && (canManageAll() || (canAdd && canonicalName(getCurrentUser().name) === canonicalName(assignee)));
@@ -1903,11 +2077,15 @@ export function renderListSchedule() {
     if (!bodyEl) return;
 
     const year = state.anchorDate.getFullYear();
-    const monthPrefix = `${year}-${String(state.anchorDate.getMonth() + 1).padStart(2, "0")}`;
+    const monthIdx = state.anchorDate.getMonth();
+    const monthPrefix = `${year}-${String(monthIdx + 1).padStart(2, "0")}`;
+    const monthDays = new Date(year, monthIdx + 1, 0).getDate();
+    const monthStart = `${monthPrefix}-01`;
+    const monthEnd = `${monthPrefix}-${String(monthDays).padStart(2, "0")}`;
     const todayYMD = toYMD(new Date());
     const canManage = canManageAll();
 
-    const rows = getFilteredTasks().filter(t => t.date.startsWith(monthPrefix));
+    const rows = getFilteredTasks().filter(t => taskOverlapsRange(t, monthStart, monthEnd));
 
     if (rows.length === 0) {
         bodyEl.innerHTML = `<tr><td colspan="9" class="py-16 text-center text-slate-400 text-xs font-bold uppercase tracking-widest">Chưa có công việc nào trong tháng ${state.anchorDate.getMonth() + 1}/${year} khớp bộ lọc</td></tr>`;
@@ -1922,11 +2100,12 @@ export function renderListSchedule() {
         const isDone = t.status === "Hoàn thành";
 
         const linkedCodeClean = String(t.linkedOrderCode || "").replace(/^#/, "").trim();
+        const spanCount = getTaskSpanDates(t).length;
 
         return `<tr data-schedule-task-id="${escapeHtml(t.id)}" class="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 border-b border-slate-100 dark:border-slate-800 transition-colors ${overdue ? "bg-rose-50/30 dark:bg-rose-950/15" : ""}">
             <th scope="row" class="py-3 px-4 text-left align-top whitespace-nowrap border-r border-slate-100 dark:border-slate-800">
-                <div class="text-xs font-black text-slate-800 dark:text-slate-100">${escapeHtml(formatDisplayDate(t.date))}</div>
-                <div class="text-[10px] font-bold text-slate-400">${escapeHtml(getWeekdayLabel(t.date))} · ${escapeHtml(t.timeSlot)}</div>
+                <div class="text-xs font-black text-slate-800 dark:text-slate-100">${escapeHtml(formatTaskDateRange(t))}</div>
+                <div class="text-[10px] font-bold text-slate-400">${escapeHtml(spanCount > 1 ? `${spanCount} ngày` : getWeekdayLabel(t.date))} · ${escapeHtml(t.timeSlot)}</div>
             </th>
             <td class="py-3 px-4 align-top min-w-[240px]">
                 <button type="button" onclick="window.openScheduleTaskModal('${escapeHtml(t.id)}')" class="text-left font-bold text-xs text-slate-800 dark:text-slate-100 hover:text-primary transition-colors ${isDone ? "line-through opacity-70" : ""}">
@@ -2017,15 +2196,17 @@ function getMeasurementTasksScope() {
         const label = `Tuần ${formatDisplayDate(start).slice(0, 5)} – ${formatDisplayDate(end)}`;
         return {
             label,
-            tasks: baseTasks.filter(t => weekYmds.includes(t.date))
+            tasks: baseTasks.filter(t => taskOverlapsRange(t, start, end))
         };
     }
     const year = state.anchorDate.getFullYear();
     const month = state.anchorDate.getMonth() + 1;
     const prefix = `${year}-${String(month).padStart(2, "0")}`;
+    const monthStart = `${prefix}-01`;
+    const monthEnd = `${prefix}-${String(new Date(year, month, 0).getDate()).padStart(2, "0")}`;
     return {
         label: `Tháng ${month}/${year}`,
-        tasks: baseTasks.filter(t => t.date.startsWith(prefix))
+        tasks: baseTasks.filter(t => taskOverlapsRange(t, monthStart, monthEnd))
     };
 }
 
@@ -2312,7 +2493,7 @@ function renderAnalyticsVisuals(tasks, memberRows) {
 
         for (let d = 1; d <= daysInMonth; d++) {
             const ymd = `${year}-${String(month + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
-            const dayTasks = tasks.filter(t => t.date === ymd);
+            const dayTasks = tasks.filter(t => taskOccursOnDate(t, ymd));
             labels.push(String(d));
             totalByDay.push(dayTasks.length);
             doneByDay.push(dayTasks.filter(t => t.status === "Hoàn thành").length);
@@ -2608,6 +2789,41 @@ function updateHoursDiffHint() {
     hintEl.textContent = `Chênh lệch: ${sign}${formatNum(diff)} giờ`;
 }
 
+function updateTaskMultiDayHint() {
+    const startEl = document.getElementById("taskDate");
+    const endEl = document.getElementById("taskEndDate");
+    const skipEl = document.getElementById("taskSkipSunday");
+    const bar = document.getElementById("taskMultiDayInfoBar");
+    const textEl = document.getElementById("taskMultiDaySummaryText");
+    const skipWrap = document.getElementById("taskSkipSundayWrap");
+    const clearBtn = document.getElementById("btnClearTaskEndDate");
+    if (!startEl || !endEl || !bar) return;
+
+    const startVal = startEl.value;
+    endEl.min = startVal || "";
+    if (endEl.value && startVal && endEl.value <= startVal) endEl.value = "";
+    const endVal = endEl.value;
+
+    if (!startVal || !endVal) {
+        bar.classList.add("hidden");
+        if (skipEl) skipEl.checked = false;
+        return;
+    }
+
+    const hasSunday = rangeContainsSunday(startVal, endVal);
+    if (skipWrap) skipWrap.classList.toggle("hidden", !hasSunday);
+    if (!hasSunday && skipEl) skipEl.checked = false;
+    if (clearBtn) clearBtn.disabled = endEl.disabled;
+
+    const dates = getTaskSpanDates({ date: startVal, endDate: endVal, skipSunday: Boolean(skipEl?.checked) });
+    const hrs = parseHours(document.getElementById("taskPlannedHours")?.value);
+    const perDay = hrs > 0 ? ` · ~${formatNum(round2(hrs / dates.length))}h/ngày` : "";
+    if (textEl) {
+        textEl.textContent = `Kéo dài ${dates.length} ngày (${formatDisplayDate(startVal).slice(0, 5)} → ${formatDisplayDate(endVal).slice(0, 5)})${perDay}`;
+    }
+    bar.classList.remove("hidden");
+}
+
 export function openScheduleTaskModal(taskId = null, prefill = {}) {
     initNativeDialogs();
     refreshScheduleFilters();
@@ -2635,6 +2851,10 @@ export function openScheduleTaskModal(taskId = null, prefill = {}) {
     const defaultDate = task?.date || prefill.date || toYMD(new Date());
     const dateInput = document.getElementById("taskDate");
     dateInput.value = defaultDate;
+    const endDateInput = document.getElementById("taskEndDate");
+    if (endDateInput) endDateInput.value = task?.endDate || prefill.endDate || "";
+    const skipSundayInput = document.getElementById("taskSkipSunday");
+    if (skipSundayInput) skipSundayInput.checked = Boolean(task?.skipSunday || prefill.skipSunday);
     const weekdayEl = document.getElementById("taskWeekdayBadge");
     if (weekdayEl) weekdayEl.textContent = getWeekdayLabel(defaultDate);
 
@@ -2731,6 +2951,7 @@ export function openScheduleTaskModal(taskId = null, prefill = {}) {
         if (ctrl.id === "taskAssignee" || ctrl.id === "taskApprovalStatus") return;
         ctrl.disabled = !editable;
     });
+    updateTaskMultiDayHint();
 
     const delBtn = document.getElementById("btnDeleteScheduleTask");
     const deferBtn = document.getElementById("btnDeferScheduleTask");
@@ -2844,9 +3065,13 @@ export async function saveScheduleTask(event, keepOpen = false) {
         selectedCategory
     );
     const complexityPoints = getComplexityPoints(complexity);
+    const endDate = normalizeEndDate(date, document.getElementById("taskEndDate")?.value || "");
+    const skipSunday = Boolean(endDate && document.getElementById("taskSkipSunday")?.checked);
 
     const basePayload = {
         date,
+        endDate,
+        skipSunday,
         weekday: getWeekdayLabel(date),
         assignee: assigneeInfo.name,
         assigneeId: assigneeInfo.empId,
@@ -2932,6 +3157,11 @@ export async function saveScheduleTask(event, keepOpen = false) {
                 document.getElementById("taskStatus").value = "Chưa bắt đầu";
                 document.getElementById("taskProgress").value = 0;
                 document.getElementById("taskProgressRange").value = 0;
+                const endClearEl = document.getElementById("taskEndDate");
+                if (endClearEl) endClearEl.value = "";
+                const skipClearEl = document.getElementById("taskSkipSunday");
+                if (skipClearEl) skipClearEl.checked = false;
+                updateTaskMultiDayHint();
                 updateHoursDiffHint();
                 document.getElementById("taskTitle")?.focus();
             } else {
@@ -3051,7 +3281,7 @@ export function openCompleteTaskModal(taskId, event) {
     catEl.className = `px-2 py-0.5 rounded-md border ${catStyle.badge}`;
     catEl.textContent = task.category || "Khác";
     el("completeSummaryAssignee").textContent = task.assignee || "";
-    el("completeSummarySchedule").textContent = `${formatDisplayDate(task.date)} · ${task.timeSlot || "Linh hoạt"}`;
+    el("completeSummarySchedule").textContent = `${formatTaskDateRange(task)} · ${task.timeSlot || "Linh hoạt"}`;
     const orderEl = el("completeSummaryOrder");
     const orderCode = String(task.linkedOrderCode || "").replace(/^#/, "").trim();
     orderEl.textContent = orderCode ? `#${orderCode}` : "";
@@ -3251,6 +3481,10 @@ export async function confirmDeferTask() {
     }
 
     const me = getCurrentUser();
+    const deferShift = shiftTaskSpanDates(task, diffYmdDays(task.date, targetDate));
+    const nextDate = deferShift.date || targetDate;
+    const nextEndDate = deferShift.endDate || "";
+    const nextSkipSunday = Boolean(task.skipSunday && nextEndDate);
     try {
         await updateDoc(doc(db, "schedule_tasks", editId), {
             status: "Chưa xong — dời sang ngày khác",
@@ -3259,8 +3493,10 @@ export async function confirmDeferTask() {
         });
 
         await addDoc(collection(db, "schedule_tasks"), {
-            date: targetDate,
-            weekday: getWeekdayLabel(targetDate),
+            date: nextDate,
+            endDate: nextEndDate,
+            skipSunday: nextSkipSunday,
+            weekday: getWeekdayLabel(nextDate),
             assignee: task.assignee,
             assigneeId: task.assigneeId || "",
             department: task.department || "",
@@ -3295,7 +3531,7 @@ export async function confirmDeferTask() {
             updatedAt: serverTimestamp()
         });
 
-        showToast("Đã dời lịch!", `Đã chuyển "${task.title}" sang ${formatDisplayDate(targetDate)}.`, "event_repeat", "success");
+        showToast("Đã dời lịch!", `Đã chuyển "${task.title}" sang ${formatTaskDateRange({ date: nextDate, endDate: nextEndDate, skipSunday: nextSkipSunday })}.`, "event_repeat", "success");
         closeScheduleTaskModal();
     } catch (err) {
         console.error(err);
@@ -3409,7 +3645,7 @@ export function openMemberScorecard(rawName) {
         blockersEl.innerHTML = blockerTasks.length === 0
             ? `<p class="text-xs text-slate-400">Không có vướng mắc nào được ghi nhận.</p>`
             : blockerTasks.map(t => `<div class="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-xs">
-                <div class="font-bold text-rose-800 dark:text-rose-200">${escapeHtml(formatDisplayDate(t.date))} · ${escapeHtml(t.title)}</div>
+                <div class="font-bold text-rose-800 dark:text-rose-200">${escapeHtml(formatTaskDateRange(t))} · ${escapeHtml(t.title)}</div>
                 <div class="text-rose-700 dark:text-rose-300 mt-0.5">${escapeHtml(t.blocker)}</div>
             </div>`).join("");
     }
@@ -3421,7 +3657,7 @@ export function openMemberScorecard(rawName) {
             ? `<p class="text-xs text-slate-400">Chưa có link sản phẩm bàn giao.</p>`
             : linkedTasks.map(t => `<a href="${escapeHtml(safeUrl(t.resultLink))}" target="_blank" rel="noopener noreferrer"
                 class="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-blue-50/70 dark:bg-blue-950/30 border border-blue-200/60 dark:border-blue-800/50 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100 transition-colors">
-                <span class="truncate">${escapeHtml(formatDisplayDate(t.date))} · ${escapeHtml(t.title)}</span>
+                <span class="truncate">${escapeHtml(formatTaskDateRange(t))} · ${escapeHtml(t.title)}</span>
                 <span class="material-symbols-outlined text-[15px] shrink-0">open_in_new</span>
             </a>`).join("");
     }
@@ -3445,7 +3681,7 @@ export function openMemberScorecard(rawName) {
                     ${checkHtml}
                     <button type="button" onclick="window.closeMemberScorecard(); window.openScheduleTaskModal('${escapeHtml(t.id)}')" class="flex-1 min-w-0 text-left">
                         <div class="text-xs font-bold text-slate-800 dark:text-slate-100 truncate ${isDone ? "line-through opacity-70" : ""}">${escapeHtml(t.title)}</div>
-                        <div class="text-[10px] text-slate-400">${escapeHtml(formatDisplayDate(t.date))} · ${escapeHtml(t.timeSlot)} · ${escapeHtml(t.category)}</div>
+                        <div class="text-[10px] text-slate-400">${escapeHtml(formatTaskDateRange(t))} · ${escapeHtml(t.timeSlot)} · ${escapeHtml(t.category)}</div>
                     </button>
                     <span class="px-2 py-0.5 rounded-md text-[10px] font-bold shrink-0 ${st.pill}">${escapeHtml(t.status)}</span>
                 </div>`;
@@ -3491,7 +3727,7 @@ export function exportScheduleExcel() {
         "Số lượng kế hoạch", "Đơn vị tính", "Trạng thái", "% hoàn thành",
         "Số lượng thực tế", "Thời gian thực tế (giờ)", "Chênh lệch giờ",
         "Ngày hoàn thành thực tế", "Kết quả duyệt", "Vướng mắc cần hỗ trợ",
-        "Việc tiếp theo / ngày mai"
+        "Việc tiếp theo / ngày mai", "Đến ngày"
     ];
 
     const detailRows = tasks.map(t => [
@@ -3517,7 +3753,8 @@ export function exportScheduleExcel() {
         t.completedDate ? formatDisplayDate(t.completedDate) : "",
         t.approvalStatus || "Chưa duyệt",
         t.blocker || "",
-        t.nextStep || ""
+        t.nextStep || "",
+        t.endDate ? formatDisplayDate(t.endDate) : ""
     ]);
 
     // Sheet 2: 14-column Member Measurement Dashboard
@@ -3597,6 +3834,8 @@ async function handleScheduleExcelFile(file) {
 
             docsToAdd.push({
                 date: dateYMD,
+                endDate: normalizeEndDate(dateYMD, r[23]),
+                skipSunday: false,
                 weekday: getWeekdayLabel(dateYMD),
                 assignee: info.name,
                 assigneeId: info.empId,
@@ -3671,6 +3910,7 @@ function makeEmptyBulkRow(overrides = {}) {
     return {
         uid: bulkState.nextUid++,
         date: overrides.date || bulkState.targetDate || toYMD(new Date()),
+        endDate: overrides.endDate || "",
         timeSlot: rawSlot,
         title: overrides.title || "",
         category: cat,
@@ -3804,7 +4044,7 @@ function renderBulkDraftTable() {
 
     headEl.innerHTML = `<tr class="bg-slate-50 dark:bg-slate-800 text-[10px] font-black text-slate-500 uppercase tracking-wider border-b border-slate-200 dark:border-slate-700">
         <th scope="col" class="py-2.5 px-2 text-center w-10 min-w-[40px] whitespace-nowrap">#</th>
-        ${isWeek ? `<th scope="col" class="py-2.5 px-2 min-w-[148px] w-[155px] whitespace-nowrap">Ngày / Thứ</th>` : ""}
+        ${isWeek ? `<th scope="col" class="py-2.5 px-2 min-w-[148px] w-[155px] whitespace-nowrap">Ngày / Thứ</th><th scope="col" class="py-2.5 px-2 min-w-[140px] w-[146px] whitespace-nowrap" title="Tùy chọn: để trống nếu việc chỉ làm 1 ngày">Đến ngày</th>` : ""}
         <th scope="col" class="py-2.5 px-2 min-w-[148px] w-[155px] whitespace-nowrap">Khung giờ</th>
         <th scope="col" class="py-2.5 px-2 min-w-[260px] whitespace-nowrap">Tên công việc *</th>
         <th scope="col" class="py-2.5 px-2 min-w-[155px] w-[165px] whitespace-nowrap">Hạng mục</th>
@@ -3828,6 +4068,9 @@ function renderBulkDraftTable() {
                 <select data-field="date" aria-label="Ngày dòng ${idx + 1}" class="bulk-grid-input">
                     ${weekDayOpts.map(o => `<option value="${o.ymd}" ${r.date === o.ymd ? "selected" : ""}>${escapeHtml(o.label)}</option>`).join("")}
                 </select>
+            </td>` : ""}
+            ${isWeek ? `<td class="py-1.5 px-1.5">
+                <input type="date" data-field="endDate" aria-label="Đến ngày dòng ${idx + 1} (để trống nếu 1 ngày)" min="${escapeHtml(r.date)}" value="${escapeHtml(r.endDate || "")}" class="bulk-grid-input"/>
             </td>` : ""}
             <td class="py-1.5 px-1.5">
                 <input type="text" data-field="timeSlot" aria-label="Khung giờ dòng ${idx + 1}" list="scheduleTimeSlotsDatalist" value="${escapeHtml(r.timeSlot)}" placeholder="Linh hoạt / 8h30-10h" class="bulk-grid-input"/>
@@ -4253,6 +4496,8 @@ export async function submitBulkScheduleTasks() {
             datesForRow.forEach(dateYMD => {
                 payloads.push({
                     date: dateYMD,
+                    endDate: bulkState.mode === "week" ? normalizeEndDate(dateYMD, r.endDate) : "",
+                    skipSunday: false,
                     weekday: getWeekdayLabel(dateYMD),
                     assignee: info.name,
                     assigneeId: info.empId,
@@ -4416,6 +4661,17 @@ function bindScheduleUIEvents() {
     document.getElementById("taskDate")?.addEventListener("change", (e) => {
         const w = document.getElementById("taskWeekdayBadge");
         if (w) w.textContent = getWeekdayLabel(e.target.value);
+        updateTaskMultiDayHint();
+    });
+    document.getElementById("taskEndDate")?.addEventListener("change", updateTaskMultiDayHint);
+    document.getElementById("taskEndDate")?.addEventListener("input", updateTaskMultiDayHint);
+    document.getElementById("taskSkipSunday")?.addEventListener("change", updateTaskMultiDayHint);
+    document.getElementById("btnClearTaskEndDate")?.addEventListener("click", () => {
+        const endEl = document.getElementById("taskEndDate");
+        const skipEl = document.getElementById("taskSkipSunday");
+        if (endEl) endEl.value = "";
+        if (skipEl) skipEl.checked = false;
+        updateTaskMultiDayHint();
     });
     document.getElementById("taskStatus")?.addEventListener("change", (e) => {
         const st = e.target.value;
@@ -4483,6 +4739,7 @@ function bindScheduleUIEvents() {
         }
         plannedEl.dataset.auto = nextAuto ? "1" : "0";
         syncSingleComplexityAuto();
+        updateTaskMultiDayHint();
         updateHoursDiffHint();
     };
     singleSlotEl?.addEventListener("input", syncSingleTimeSlot);
@@ -4491,6 +4748,7 @@ function bindScheduleUIEvents() {
     document.getElementById("taskPlannedHours")?.addEventListener("input", (e) => {
         e.target.dataset.auto = e.target.value.trim() === "" ? "1" : "0";
         syncSingleComplexityAuto();
+        updateTaskMultiDayHint();
         updateHoursDiffHint();
     });
     document.getElementById("taskActualHours")?.addEventListener("input", updateHoursDiffHint);
@@ -4698,6 +4956,14 @@ function bindScheduleUIEvents() {
                 }
             } else {
                 row[field] = target.value;
+                if (field === "date" || field === "endDate") {
+                    if (row.endDate && row.endDate <= row.date) row.endDate = "";
+                    const endInput = tr.querySelector('input[data-field="endDate"]');
+                    if (endInput) {
+                        endInput.min = row.date || "";
+                        if (String(endInput.value) !== String(row.endDate || "")) endInput.value = row.endDate || "";
+                    }
+                }
                 if (field === "category" && row.complexityAuto) {
                     row.complexity = inferComplexityFromHours(parseHours(row.plannedHours), row.category);
                     const cSel = tr.querySelector('select[data-field="complexity"]');
@@ -4771,15 +5037,6 @@ function announceScheduleDnd(msg) {
     }, 80);
 }
 
-function shiftYmdByDays(ymd, deltaDays) {
-    const norm = normalizeDateYMD(ymd);
-    if (!norm) return "";
-    const [y, m, d] = norm.split("-").map(Number);
-    const dt = new Date(y, m - 1, d);
-    dt.setDate(dt.getDate() + deltaDays);
-    return toYMD(dt);
-}
-
 function resortTasksInPlace() {
     state.tasks.sort((a, b) => {
         if (a.date !== b.date) return (a.date || "").localeCompare(b.date || "");
@@ -4794,7 +5051,7 @@ function rerenderActiveScheduleViews() {
     renderSummaryAndMemberMeasurement();
 }
 
-export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssignee = null) {
+export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssignee = null, rawSourceYmd = null) {
     const task = state.tasks.find(t => t.id === taskId);
     const targetYmd = normalizeDateYMD(rawTargetYmd);
     if (!task || !targetYmd) return false;
@@ -4808,10 +5065,18 @@ export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssi
     const nextAssignee = nextMemberInfo ? nextMemberInfo.name : task.assignee;
     const assigneeChanged = Boolean(nextMemberInfo && canonicalName(nextAssignee) !== canonicalName(task.assignee));
 
-    if (task.date === targetYmd && !assigneeChanged) return false;
+    const anchorSourceYmd = normalizeDateYMD(rawSourceYmd) || task.date;
+    const deltaDays = diffYmdDays(anchorSourceYmd, targetYmd);
+    const shifted = deltaDays === 0
+        ? { date: task.date, endDate: task.endDate || "" }
+        : shiftTaskSpanDates(task, deltaDays);
+    if (!shifted.date) return false;
+
+    if (shifted.date === task.date && shifted.endDate === (task.endDate || "") && !assigneeChanged) return false;
 
     const snapshot = {
         date: task.date,
+        endDate: task.endDate || "",
         weekday: task.weekday,
         assignee: task.assignee,
         assigneeId: task.assigneeId,
@@ -4819,8 +5084,9 @@ export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssi
     };
 
     // Optimistic UI update (0ms)
-    task.date = targetYmd;
-    task.weekday = getWeekdayLabel(targetYmd);
+    task.date = shifted.date;
+    task.endDate = shifted.endDate;
+    task.weekday = getWeekdayLabel(shifted.date);
     if (assigneeChanged && nextMemberInfo) {
         task.assignee = nextMemberInfo.name;
         task.assigneeId = nextMemberInfo.empId || "";
@@ -4829,13 +5095,16 @@ export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssi
     resortTasksInPlace();
     rerenderActiveScheduleViews();
 
-    const targetReadable = `${getWeekdayLabel(targetYmd)} (${formatDisplayDate(targetYmd)})`;
+    const targetReadable = shifted.endDate
+        ? formatTaskDateRange({ date: shifted.date, endDate: shifted.endDate, skipSunday: task.skipSunday })
+        : `${getWeekdayLabel(shifted.date)} (${formatDisplayDate(shifted.date)})`;
     announceScheduleDnd(`Đã chuyển công việc ${task.title} sang ${targetReadable}`);
 
     const me = getCurrentUser();
     const updates = {
-        date: targetYmd,
-        weekday: getWeekdayLabel(targetYmd),
+        date: shifted.date,
+        endDate: shifted.endDate,
+        weekday: getWeekdayLabel(shifted.date),
         updatedAt: serverTimestamp(),
         updatedBy: me.name || "Hệ thống"
     };
@@ -4859,6 +5128,7 @@ export async function moveScheduleTaskToDate(taskId, rawTargetYmd, rawTargetAssi
     } catch (err) {
         console.error("[ScheduleManager] Move task error:", err);
         task.date = snapshot.date;
+        task.endDate = snapshot.endDate;
         task.weekday = snapshot.weekday;
         task.assignee = snapshot.assignee;
         task.assigneeId = snapshot.assigneeId;
@@ -4910,6 +5180,24 @@ function initScheduleDragAndDrop() {
         lastTs: 0
     };
 
+    // Highlight đồng bộ tất cả thẻ "Ngày k/N" của cùng một công việc dài ngày
+    let activeChainTaskId = "";
+    const clearChainHover = () => {
+        if (!activeChainTaskId) return;
+        activeChainTaskId = "";
+        document.querySelectorAll(".is-chain-hover").forEach(el => el.classList.remove("is-chain-hover"));
+    };
+    const setChainHover = (chainTaskId) => {
+        if (activeChainTaskId === chainTaskId) return;
+        clearChainHover();
+        if (!chainTaskId || dnd.started) return;
+        activeChainTaskId = chainTaskId;
+        const escId = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(chainTaskId) : chainTaskId;
+        document.querySelectorAll(`[data-schedule-task-id="${escId}"][data-multiday="1"]`).forEach(el => {
+            el.classList.add("is-chain-hover");
+        });
+    };
+
     const setHoveredCell = (nextCell) => {
         if (dnd.hoveredCell === nextCell) return;
         if (dnd.hoveredCell) dnd.hoveredCell.classList.remove("is-drop-over");
@@ -4917,7 +5205,17 @@ function initScheduleDragAndDrop() {
         if (dnd.hoveredCell) {
             dnd.hoveredCell.classList.add("is-drop-over");
             if (dnd.ghostSubEl) {
-                const lbl = dnd.hoveredCell.dataset.dropLabel || formatDisplayDate(dnd.hoveredCell.dataset.dropYmd || "");
+                let lbl = dnd.hoveredCell.dataset.dropLabel || formatDisplayDate(dnd.hoveredCell.dataset.dropYmd || "");
+                if (dnd.taskId) {
+                    const dragTask = state.tasks.find(t => t.id === dnd.taskId);
+                    if (dragTask?.endDate && dragTask.endDate > dragTask.date) {
+                        const hoverYmd = dnd.hoveredCell.dataset.dropYmd || "";
+                        const preview = shiftTaskSpanDates(dragTask, diffYmdDays(dnd.sourceYmd || dragTask.date, hoverYmd));
+                        if (preview.date && preview.endDate) {
+                            lbl = formatTaskDateRange({ date: preview.date, endDate: preview.endDate, skipSunday: dragTask.skipSunday }, false);
+                        }
+                    }
+                }
                 const targetOwner = dnd.hoveredCell.dataset.dropAssignee || "";
                 const ownerChanged = targetOwner && dnd.sourceAssignee && canonicalName(targetOwner) !== canonicalName(dnd.sourceAssignee);
                 dnd.ghostSubEl.textContent = `→ ${lbl}${ownerChanged ? ` · ${targetOwner}` : ""}`;
@@ -5019,6 +5317,7 @@ function initScheduleDragAndDrop() {
     };
 
     const startVisualDrag = () => {
+        clearChainHover();
         dnd.started = true;
         document.documentElement.classList.add("is-schedule-dragging");
         if (dnd.cardEl) dnd.cardEl.classList.add("is-drag-source");
@@ -5072,6 +5371,7 @@ function initScheduleDragAndDrop() {
         const taskId = dnd.taskId;
         const orderId = dnd.orderId;
         const fallbackAssignee = dnd.sourceAssignee;
+        const sourceYmd = dnd.sourceYmd;
         cleanupDrag();
 
         if (!dropCell) return;
@@ -5080,7 +5380,7 @@ function initScheduleDragAndDrop() {
         if (!targetYmd) return;
 
         if (taskId) {
-            moveScheduleTaskToDate(taskId, targetYmd, targetAssignee);
+            moveScheduleTaskToDate(taskId, targetYmd, targetAssignee, sourceYmd);
         } else if (orderId) {
             openScheduleFromOrder(orderId, targetYmd, targetAssignee);
         }
@@ -5176,13 +5476,15 @@ function initScheduleDragAndDrop() {
 
         e.preventDefault();
         const delta = e.key === "ArrowLeft" ? -1 : 1;
-        const nextYmd = shiftYmdByDays(task.date, delta);
+        const keySourceYmd = cardEl.dataset.dragSourceYmd || task.date;
+        const nextYmd = shiftYmdByDays(keySourceYmd, delta);
         if (!nextYmd) return;
 
-        await moveScheduleTaskToDate(taskId, nextYmd);
+        await moveScheduleTaskToDate(taskId, nextYmd, null, keySourceYmd);
         requestAnimationFrame(() => {
             const escId = typeof CSS !== "undefined" && CSS.escape ? CSS.escape(taskId) : taskId;
-            const movedHandle = document.querySelector(`.schedule-draggable-card[data-drag-task-id="${escId}"] [data-drag-handle]`);
+            const movedHandle = document.querySelector(`.schedule-draggable-card[data-drag-task-id="${escId}"][data-schedule-task-ymd="${nextYmd}"] [data-drag-handle]`)
+                || document.querySelector(`.schedule-draggable-card[data-drag-task-id="${escId}"] [data-drag-handle]`);
             movedHandle?.focus({ preventScroll: true });
         });
     };
@@ -5192,6 +5494,15 @@ function initScheduleDragAndDrop() {
         if (!container) return;
         container.addEventListener("pointerdown", onContainerPointerDown);
         container.addEventListener("keydown", onContainerKeyDown);
+        if (id !== "unscheduledOrdersInbox") {
+            container.addEventListener("pointerover", (e) => {
+                if (dnd.started) return;
+                const chainEl = e.target.closest?.('[data-schedule-task-id][data-multiday="1"]');
+                if (chainEl) setChainHover(chainEl.dataset.scheduleTaskId || "");
+                else clearChainHover();
+            });
+            container.addEventListener("pointerleave", clearChainHover);
+        }
     });
 }
 
