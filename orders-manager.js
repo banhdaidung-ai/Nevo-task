@@ -2179,8 +2179,6 @@ window.renderOrdersTable = function() {
             }
         }
 
-        const initials = (data.requester || 'NV').split(' ').map(x => x[0]).join('').toUpperCase().substring(0, 2);
-        
         // Custom dates rendering
         const orderText = formatDateDisplay(data.orderDate || data.createdAt);
         const deployText = formatDateDisplay(data.deployDate);
@@ -2234,17 +2232,14 @@ window.renderOrdersTable = function() {
         
         fullHtml += `
                 <tr data-order-id="${data.id}" class="${rowBgClass} transition-colors group relative border-b border-slate-100/50">
-                    <td class="font-headline font-bold text-[13px] text-primary col-code pl-4 cursor-pointer hover:underline decoration-2 underline-offset-4" onclick="openHistoryDrawer('${data.id}', '${data.code}')">
-                        <div class="flex items-center gap-1.5">
-                            <span class="material-symbols-outlined text-[14px] opacity-0 group-hover:opacity-100 transition-opacity">history</span>
-                            ${data.code || '-'}
+                    <td class="font-headline font-bold text-[13px] text-primary col-code cursor-pointer hover:underline decoration-2 underline-offset-4 whitespace-nowrap" onclick="openHistoryDrawer('${data.id}', '${data.code}')" title="Xem lịch sử chỉnh sửa">
+                        <div class="inline-flex items-center gap-1">
+                            <span>${data.code || '-'}</span>
+                            <span class="material-symbols-outlined text-[13px] opacity-0 group-hover:opacity-100 transition-opacity">history</span>
                         </div>
                     </td>
                     <td class="${checkPermission('requester') ? 'cursor-pointer hover:bg-slate-100/50' : 'cursor-default'} transition-all" ${checkPermission('requester') ? `onclick="startInlineEdit(this, '${dataStr}', 'requester')"` : ''}>
-                        <div class="display-val flex items-center gap-2">
-                            <div class="h-6 w-6 rounded-full bg-primary/10 flex items-center justify-center text-primary font-bold text-[10px]">${initials}</div>
-                            <div class="text-[13px] font-semibold text-on-surface">${getUserBadge(data.requester)}</div>
-                        </div>
+                        <div class="display-val text-[13px] font-semibold text-on-surface">${getUserBadge(data.requester)}</div>
                     </td>
                     <td class="text-[12px] font-medium text-slate-500 ${checkPermission('department') ? 'cursor-pointer hover:bg-slate-100/50' : 'cursor-default'} transition-all" ${checkPermission('department') ? `onclick="startInlineEdit(this, '${dataStr}', 'department')"` : ''}>
                         <span class="display-val">${data.department || '-'}</span>
